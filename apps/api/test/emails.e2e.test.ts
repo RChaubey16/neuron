@@ -204,7 +204,7 @@ describe('POST /v1/emails (e2e)', () => {
       ['empty text', { ...validEmail, text: '' }],
       ['text over the limit', { ...validEmail, text: 't'.repeat(MAX_TEXT_LENGTH + 1) }],
       ['a custom sender', { ...validEmail, from: 'someone@else.com' }],
-      ['an unknown field', { ...validEmail, templateId: 'welcome' }],
+      ['an unknown field', { ...validEmail, cc: 'someone@example.com' }],
     ])('returns 400 for %s, and stores nothing', async (_label, body) => {
       const response = await send(body).expect(400);
 

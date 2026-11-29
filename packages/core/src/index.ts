@@ -17,3 +17,19 @@ export {
   SEND_EMAIL_JOB,
 } from './email-queue.js';
 export type { SendEmailJobData } from './email-queue.js';
+export {
+  CODE_PATTERN,
+  MAX_URL_LENGTH,
+  MINUTES_RANGE,
+  TEMPLATE_IDS,
+  TEMPLATE_VARIABLES,
+  checkTemplateVariables,
+  isTemplateId,
+} from './templates.js';
+export type {
+  TemplateId,
+  TemplateVariables,
+  TemplateVariablesCheck,
+  VariableKind,
+  VariableSpec,
+} from './templates.js';

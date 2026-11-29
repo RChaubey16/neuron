@@ -93,6 +93,34 @@ A failed message's job stays in BullMQ's failed set for 7 days; the message stay
 
 The sender is always `EMAIL_FROM`. Unknown fields (including `from`) are rejected with `400`. If the queue is unavailable the API answers `503` and the email is not sent; retrying is safe.
 
+### Templates
+
+Instead of `subject` and `html`, send a `templateId` and its `variables`. The API checks the variables, builds the email from a [React Email](https://react.email) template in `packages/templates`, and stores the result, so the message holds exactly what is sent:
+
+```sh
+curl -X POST http://localhost:4000/v1/emails \
+  -H "Authorization: Bearer nrn_..." \
+  -H "Content-Type: application/json" \
+  -d '{"to": "ada@example.com", "templateId": "verification-code", "variables": {"productName": "Acme", "code": "482913", "expiresInMinutes": 10}}'
+```
+
+| `templateId`        | Variables (required in bold)                                             | Subject                              |
+| ------------------- | ------------------------------------------------------------------------ | ------------------------------------ |
+| `welcome`           | **`productName`**, **`name`**, `actionUrl`                               | Welcome to {productName}             |
+| `password-reset`    | **`productName`**, **`resetUrl`**, `name`, `expiresInMinutes`            | Reset your {productName} password    |
+| `verification-code` | **`productName`**, **`code`**, `expiresInMinutes`                        | Your {productName} verification code |
+| `notification`      | **`productName`**, **`heading`**, **`body`**, `actionUrl`, `actionLabel` | {heading}                            |
+
+- **Text** variables are trimmed and length-checked (`name` and `productName` up to 100 characters, `heading` 200, `body` 5,000, `actionLabel` 50). A blank line in `body` starts a new paragraph.
+- **URLs** (`actionUrl`, `resetUrl`) must be `http` or `https`, up to 2,048 characters.
+- **`code`** is 4 to 12 letters or digits. It's left out of the subject, so it doesn't show on lock screens.
+- **`expiresInMinutes`** is a whole number from 1 to 10,080 (7 days), written in words in the email ("1 hour").
+- Every variable is escaped, so text can't add HTML to the email.
+- `subject` is optional with a template and replaces the template's. `html` and `text` can't be sent with a template: it builds both.
+- Unknown templates, unknown or missing variables and values of the wrong kind are rejected with `400`, listing every problem. A rejected request doesn't count towards the daily email limit.
+
+The variables' types and checks live in `packages/core` (`TEMPLATE_VARIABLES`, `checkTemplateVariables`), shared with the dashboard.
+
 ### Safe retries with `Idempotency-Key`
 
 Send an `Idempotency-Key` header (1–255 printable ASCII characters with no spaces, such as a UUID) to make a request safe to retry after a timeout or network error:
