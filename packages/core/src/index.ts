@@ -33,3 +33,18 @@ export type {
   VariableKind,
   VariableSpec,
 } from './templates.js';
+export {
+  DASHBOARD_REQUEST_HEADER,
+  DEFAULT_MESSAGE_PAGE_SIZE,
+  MAX_MESSAGE_PAGE_SIZE,
+  SESSION_COOKIE,
+} from './dashboard.js';
+export type {
+  ApiKeyView,
+  CreatedApiKey,
+  MessageDetail,
+  MessageEventView,
+  MessagePage,
+  MessageSummary,
+  SessionUser,
+} from './dashboard.js';

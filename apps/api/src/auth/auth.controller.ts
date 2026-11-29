@@ -11,6 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { SessionUser } from '@neuron/core';
 import type { User } from '@neuron/db';
 import type { Request, Response } from 'express';
 import type { EnvironmentVariables } from '../config/env.validation.js';
@@ -36,12 +37,8 @@ export type CallbackErrorCode =
   | 'not_allowed'
   | 'server_error';
 
-export interface UserResponse {
-  id: string;
-  email: string;
-  name: string | null;
-  avatarUrl: string | null;
-}
+/** The signed-in user. The shape is shared with the dashboard through packages/core. */
+export type UserResponse = SessionUser;
 
 interface OAuthCookie {
   state: string;

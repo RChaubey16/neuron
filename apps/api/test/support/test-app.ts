@@ -1,7 +1,7 @@
 import { getQueueToken } from '@nestjs/bullmq';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
-import { EMAIL_QUEUE, type SendEmailJobData } from '@neuron/core';
+import { DASHBOARD_REQUEST_HEADER, EMAIL_QUEUE, type SendEmailJobData } from '@neuron/core';
 import type { User } from '@neuron/db';
 import type { Queue } from 'bullmq';
 import { vi } from 'vitest';
@@ -177,6 +177,17 @@ export async function createApiKey(
  */
 export async function sessionCookie(auth: AuthService, user: Pick<User, 'id'>): Promise<string> {
   return `${SESSION_COOKIE}=${await auth.createSessionToken(user)}`;
+}
+
+/**
+ * Builds the headers the dashboard sends: the session cookie, and the CSRF
+ * header that requests which change something need.
+ *
+ * @param cookie - A Cookie header value from sessionCookie (string).
+ * @returns Record<string, string> - The headers, for supertest's `.set()`.
+ */
+export function dashboardHeaders(cookie: string): Record<string, string> {
+  return { Cookie: cookie, [DASHBOARD_REQUEST_HEADER]: '1' };
 }
 
 /**

@@ -1,7 +1,8 @@
 import type { CookieOptions } from 'express';
 import { NodeEnv, type EnvironmentVariables } from '../config/env.validation.js';
 
-export const SESSION_COOKIE = 'neuron_session';
+// Shared with the dashboard, which reads it to forward the session to the API.
+export { SESSION_COOKIE } from '@neuron/core';
 export const OAUTH_COOKIE = 'neuron_oauth';
 
 export const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
