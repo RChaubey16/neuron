@@ -79,6 +79,14 @@ services:
       - '3000'
     environment:
       NODE_ENV: production
+      # The dashboard's server calls the API on the app's internal network,
+      # forwarding the browser's session cookie. Read at runtime, not at build.
+      API_URL: ${DASHBOARD_API_URL:-http://api:4000}
+      # The API's public address, for the "Sign in with Google" link,
+      # e.g. https://api.neuron.example.com.
+      API_PUBLIC_URL: ${API_PUBLIC_URL:?}
+      # The same value as the API's, so signing out clears the session cookie.
+      COOKIE_DOMAIN: ${COOKIE_DOMAIN:?}
 
 networks:
   # The network Coolify's databases run on. Coolify still adds this app's own

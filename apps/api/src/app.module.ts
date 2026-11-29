@@ -5,6 +5,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { EmailsModule } from './emails/emails.module.js';
 import { validateEnv } from './config/env.validation.js';
 import { HealthModule } from './health/health.module.js';
+import { MessagesModule } from './messages/messages.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { QueuesModule } from './queues/queues.module.js';
 import { RateLimitModule } from './rate-limit/rate-limit.module.js';
@@ -27,6 +28,7 @@ import { RateLimitModule } from './rate-limit/rate-limit.module.js';
     AuthModule,
     ApiKeysModule,
     EmailsModule,
+    MessagesModule,
   ],
 })
 export class AppModule {}

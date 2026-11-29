@@ -1,4 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import type { ApiKeyView, CreatedApiKey } from '@neuron/core';
 import type { ApiKey, User } from '@neuron/db';
 import { AuthService } from '../auth/auth.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -10,19 +11,11 @@ export const MAX_ACTIVE_API_KEYS = 25;
 /** lastUsedAt is updated at most this often per key, so busy keys don't write on every request. */
 const LAST_USED_RESOLUTION_MS = 60_000;
 
-export interface ApiKeyResponse {
-  id: string;
-  name: string;
-  prefix: string;
-  createdAt: Date;
-  lastUsedAt: Date | null;
-  revokedAt: Date | null;
-}
+/** A key as the API returns it. The shape is shared with the dashboard through packages/core. */
+export type ApiKeyResponse = ApiKeyView<Date>;
 
-export interface CreatedApiKeyResponse extends ApiKeyResponse {
-  /** The full key. Returned only in the create response. */
-  key: string;
-}
+/** A new key, including the full key, which is returned only once. */
+export type CreatedApiKeyResponse = CreatedApiKey<Date>;
 
 export interface AuthenticatedKey {
   apiKey: ApiKey;

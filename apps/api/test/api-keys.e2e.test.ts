@@ -7,6 +7,7 @@ import {
   createTestApp,
   createUser,
   resetDatabase,
+  dashboardHeaders,
   sessionCookie,
   type TestApp,
 } from './support/test-app.js';
@@ -45,7 +46,7 @@ describe('API keys (e2e)', () => {
   async function createKey(name = 'production', as = cookie): Promise<ApiKeyBody> {
     const response = await request(server())
       .post('/api-keys')
-      .set('Cookie', as)
+      .set(dashboardHeaders(as))
       .send({ name })
       .expect(201);
     return response.body as ApiKeyBody;
@@ -58,6 +59,29 @@ describe('API keys (e2e)', () => {
       ['delete', '/api-keys/0190f6a0-0000-7000-8000-000000000000'],
     ] as const)('%s %s returns 401 without one', async (method, path) => {
       await request(server())[method](path).expect(401);
+    });
+
+    it.each([
+      ['post', '/api-keys'],
+      ['delete', '/api-keys/0190f6a0-0000-7000-8000-000000000000'],
+    ] as const)('%s %s returns 403 without the dashboard header', async (method, path) => {
+      const forged = request(server())[method](path);
+      const response = await forged.set('Cookie', cookie).send({ name: 'forged' }).expect(403);
+
+      expect((response.body as { message: string }).message).toMatch(/X-Neuron-Dashboard: 1/);
+      expect(await t.prisma.apiKey.count()).toBe(0);
+    });
+
+    it('refuses the header with any value other than 1', async () => {
+      await request(server())
+        .post('/api-keys')
+        .set({ Cookie: cookie, 'X-Neuron-Dashboard': 'true' })
+        .send({ name: 'forged' })
+        .expect(403);
+    });
+
+    it('reads without the dashboard header', async () => {
+      await request(server()).get('/api-keys').set('Cookie', cookie).expect(200);
     });
 
     it('does not accept an API key instead of a session', async () => {
@@ -95,7 +119,11 @@ describe('API keys (e2e)', () => {
       ['a non-string name', { name: 42 }],
       ['an unknown field', { name: 'ok', scope: 'admin' }],
     ])('rejects %s with 400', async (_label, body) => {
-      await request(server()).post('/api-keys').set('Cookie', cookie).send(body).expect(400);
+      await request(server())
+        .post('/api-keys')
+        .set(dashboardHeaders(cookie))
+        .send(body)
+        .expect(400);
       expect(await t.prisma.apiKey.count()).toBe(0);
     });
 
@@ -109,14 +137,17 @@ describe('API keys (e2e)', () => {
 
       const refused = await request(server())
         .post('/api-keys')
-        .set('Cookie', cookie)
+        .set(dashboardHeaders(cookie))
         .send({ name: 'one too many' })
         .expect(409);
       expect((refused.body as { message: string }).message).toMatch(/at most 25/);
 
       // Revoked keys don't count towards the limit.
       const oldest = await t.prisma.apiKey.findFirstOrThrow();
-      await request(server()).delete(`/api-keys/${oldest.id}`).set('Cookie', cookie).expect(204);
+      await request(server())
+        .delete(`/api-keys/${oldest.id}`)
+        .set(dashboardHeaders(cookie))
+        .expect(204);
       await createKey('replacement');
     });
   });
@@ -125,9 +156,15 @@ describe('API keys (e2e)', () => {
     it("lists the user's keys newest first, without the secret, including revoked ones", async () => {
       const first = await createKey('first');
       const second = await createKey('second');
-      await request(server()).delete(`/api-keys/${first.id}`).set('Cookie', cookie).expect(204);
+      await request(server())
+        .delete(`/api-keys/${first.id}`)
+        .set(dashboardHeaders(cookie))
+        .expect(204);
 
-      const response = await request(server()).get('/api-keys').set('Cookie', cookie).expect(200);
+      const response = await request(server())
+        .get('/api-keys')
+        .set(dashboardHeaders(cookie))
+        .expect(200);
       const keys = response.body as ApiKeyBody[];
 
       expect(keys.map((k) => k.name)).toEqual(['second', 'first']);
@@ -148,7 +185,10 @@ describe('API keys (e2e)', () => {
       await createKey('theirs', await sessionCookie(t.auth, other));
       await createKey('mine');
 
-      const response = await request(server()).get('/api-keys').set('Cookie', cookie).expect(200);
+      const response = await request(server())
+        .get('/api-keys')
+        .set(dashboardHeaders(cookie))
+        .expect(200);
 
       expect((response.body as ApiKeyBody[]).map((k) => k.name)).toEqual(['mine']);
     });
@@ -158,11 +198,11 @@ describe('API keys (e2e)', () => {
     it('revokes the key, and revoking again still succeeds', async () => {
       const { id } = await createKey();
 
-      await request(server()).delete(`/api-keys/${id}`).set('Cookie', cookie).expect(204);
+      await request(server()).delete(`/api-keys/${id}`).set(dashboardHeaders(cookie)).expect(204);
       const revoked = await t.prisma.apiKey.findUniqueOrThrow({ where: { id } });
       expect(revoked.revokedAt).toBeInstanceOf(Date);
 
-      await request(server()).delete(`/api-keys/${id}`).set('Cookie', cookie).expect(204);
+      await request(server()).delete(`/api-keys/${id}`).set(dashboardHeaders(cookie)).expect(204);
       const again = await t.prisma.apiKey.findUniqueOrThrow({ where: { id } });
       expect(again.revokedAt).toEqual(revoked.revokedAt);
     });
@@ -171,7 +211,10 @@ describe('API keys (e2e)', () => {
       const other = await createUser(t.prisma, { email: 'second@example.com' });
       const theirs = await createKey('theirs', await sessionCookie(t.auth, other));
 
-      await request(server()).delete(`/api-keys/${theirs.id}`).set('Cookie', cookie).expect(404);
+      await request(server())
+        .delete(`/api-keys/${theirs.id}`)
+        .set(dashboardHeaders(cookie))
+        .expect(404);
 
       const stored = await t.prisma.apiKey.findUniqueOrThrow({ where: { id: theirs.id } });
       expect(stored.revokedAt).toBeNull();
@@ -180,12 +223,15 @@ describe('API keys (e2e)', () => {
     it('returns 404 for an unknown id', async () => {
       await request(server())
         .delete('/api-keys/0190f6a0-0000-7000-8000-000000000000')
-        .set('Cookie', cookie)
+        .set(dashboardHeaders(cookie))
         .expect(404);
     });
 
     it('returns 400 for an id that is not a UUID', async () => {
-      await request(server()).delete('/api-keys/not-a-uuid').set('Cookie', cookie).expect(400);
+      await request(server())
+        .delete('/api-keys/not-a-uuid')
+        .set(dashboardHeaders(cookie))
+        .expect(400);
     });
   });
 
@@ -242,7 +288,7 @@ describe('API keys (e2e)', () => {
 
     it('returns 401 for a revoked key', async () => {
       const { id, key } = await createKey();
-      await request(server()).delete(`/api-keys/${id}`).set('Cookie', cookie).expect(204);
+      await request(server()).delete(`/api-keys/${id}`).set(dashboardHeaders(cookie)).expect(204);
 
       await request(server()).get('/v1/me').set('Authorization', `Bearer ${key}`).expect(401);
     });
@@ -258,7 +304,7 @@ describe('API keys (e2e)', () => {
     });
 
     it('does not accept a session cookie instead of an API key', async () => {
-      await request(server()).get('/v1/me').set('Cookie', cookie).expect(401);
+      await request(server()).get('/v1/me').set(dashboardHeaders(cookie)).expect(401);
     });
 
     it('records when a key was last used, at most once a minute', async () => {

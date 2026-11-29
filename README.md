@@ -8,13 +8,14 @@ Running in production at https://api.neuron.ruturaj.xyz (API) and https://neuron
 
 ## Repo layout
 
-| Path            | What it is                                                         |
-| --------------- | ------------------------------------------------------------------ |
-| `apps/api`      | HTTP API (NestJS)                                                  |
-| `apps/web`      | Dashboard (Next.js)                                                |
-| `packages/core` | Types and constants shared by the API, worker and dashboard        |
-| `packages/db`   | Prisma schema, migrations and client, shared by the API and worker |
-| `apps/worker`   | Queue worker (NestJS): sends queued emails and records the result  |
+| Path                 | What it is                                                         |
+| -------------------- | ------------------------------------------------------------------ |
+| `apps/api`           | HTTP API (NestJS)                                                  |
+| `apps/web`           | Dashboard (Next.js)                                                |
+| `packages/core`      | Types and constants shared by the API, worker and dashboard        |
+| `packages/db`        | Prisma schema, migrations and client, shared by the API and worker |
+| `packages/templates` | Email templates (React Email), used by the API and dashboard       |
+| `apps/worker`        | Queue worker (NestJS): sends queued emails and records the result  |
 
 pnpm workspaces link the packages; Turborepo runs tasks across them in dependency order.
 
@@ -154,6 +155,16 @@ Returns `id`, `status`, `from`, `to`, `subject`, `attempts`, `providerMessageId`
 | `failed`         | The message won't be sent: attempts ran out, a permanent error, or queueing failed |
 
 Messages accepted before step 7 have no events. Any of the user's API keys can read the user's messages. Another user's message, or an unknown ID, is `404`; an ID that isn't a UUID is `400`.
+
+## Dashboard
+
+Sign in with Google at http://localhost:3000 (https://neuron.ruturaj.xyz in production):
+
+- **Messages:** every email your keys sent, newest first, filtered by status and paged. Each message shows its details, its timeline of attempts with their errors, and the email itself in a sandboxed frame (scripts and forms are blocked, so any HTML is safe to view).
+- **API keys:** create a key (the full key is shown once, with a copy button), see when each was last used, and revoke one in two steps.
+- **Templates:** each template's variables, an example request, and a preview rendered with example variables.
+
+The dashboard's server calls the API and forwards your session cookie, so the browser never calls the API directly except to sign in. The API gives it two routes of its own, both signed-in only: `GET /messages` (`?status=`, `?limit=` up to 100, and `?before=<id>` from `nextCursor` for the next page) and `GET /messages/:id`. Requests that change something with a session (`POST /api-keys`, `DELETE /api-keys/:id`) also need the `X-Neuron-Dashboard: 1` header, which protects them from cross-site requests.
 
 ## Rate limits
 
