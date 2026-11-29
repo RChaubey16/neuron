@@ -40,13 +40,31 @@ export function parseIdempotencyKey(header: string | string[] | undefined): stri
 /**
  * Hashes a send request, after validation and trimming, so a retry with the
  * same email is recognised and a different email under the same key is not.
- * The fields are hashed in a fixed order: the order a client sends them in
- * doesn't matter.
+ * The fields are hashed in a fixed order, and template variables by name, so
+ * the order a client sends them in doesn't matter.
+ *
+ * A raw-HTML request is hashed exactly as before templates existed, so keys
+ * stored then still match their retries. A template request starts with a
+ * `template` marker, so it can never hash the same as a raw one.
  *
  * @param input - The validated request body (SendEmailDto).
- * @returns string - The hex SHA-256 of the recipient, subject, HTML and text.
+ * @param variables - The template's checked variables, for a template request
+ *   (Record<string, string | number>, optional).
+ * @returns string - The hex SHA-256 of the request's fields.
  */
-export function hashSendEmailRequest(input: SendEmailDto): string {
-  const fields = [input.to, input.subject, input.html, input.text ?? null];
+export function hashSendEmailRequest(
+  input: SendEmailDto,
+  variables?: Record<string, string | number>,
+): string {
+  const fields =
+    input.templateId === undefined
+      ? [input.to, input.subject, input.html, input.text ?? null]
+      : [
+          'template',
+          input.to,
+          input.subject ?? null,
+          input.templateId,
+          Object.entries(variables ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+        ];
   return createHash('sha256').update(JSON.stringify(fields)).digest('hex');
 }

@@ -67,6 +67,7 @@ describe('GET /v1/emails/:id (e2e)', () => {
         from: TEST_EMAIL_FROM,
         to: 'recipient@example.com',
         subject: 'Welcome to Neuron',
+        templateId: null,
         attempts: 0,
         providerMessageId: null,
         lastError: null,

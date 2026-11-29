@@ -1,5 +1,6 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   Logger,
@@ -14,9 +15,12 @@ import {
   EMAIL_SEND_ATTEMPTS,
   SEND_EMAIL_JOB,
   type SendEmailJobData,
+  checkTemplateVariables,
+  type TemplateId,
 } from '@neuron/core';
 import type { ApiKey, Message } from '@neuron/db';
 import { MessageEventType, MessageStatus, Prisma } from '@neuron/db';
+import { renderTemplate } from '@neuron/templates';
 import { Queue } from 'bullmq';
 import { withTimeout } from '../common/with-timeout.js';
 import type { EnvironmentVariables } from '../config/env.validation.js';
@@ -63,6 +67,8 @@ export interface EmailStatusResponse {
   providerMessageId: string | null;
   /** Why the last attempt failed, if it did. */
   lastError: string | null;
+  /** The template the email was built from, or null for raw HTML. */
+  templateId: string | null;
   createdAt: Date;
   sentAt: Date | null;
   /** The message's timeline, oldest first. */
@@ -77,6 +83,16 @@ export interface EmailEventResponse {
   /** Why the attempt failed, for `attempt_failed` and `failed`. */
   error: string | null;
   createdAt: Date;
+}
+
+/** What a message will contain, from raw HTML or built from a template. */
+interface EmailContent {
+  to: string;
+  subject: string;
+  html: string;
+  text: string | null;
+  templateId: TemplateId | null;
+  variables: Record<string, string | number> | null;
 }
 
 type KeyClaim =
@@ -103,6 +119,8 @@ export class EmailsService {
   /**
    * Records the message, then queues it for the worker. The message is written
    * first so it exists (and has an ID) before any worker can pick up the job.
+   * A template is checked and rendered first, so the stored message holds the
+   * exact email that will be sent, and bad variables never use up the quota.
    *
    * With an Idempotency-Key, a request that repeats an earlier one (same key,
    * same body, within 24 hours) gets that request's response back and nothing
@@ -116,6 +134,7 @@ export class EmailsService {
    * @param idempotencyKey - The request's Idempotency-Key, if it sent one (string, optional).
    * @returns Promise<SendEmailResult> - The 202 response body, and whether it
    *   replays an earlier request's response.
+   * @throws BadRequestException - When the template's variables are missing or invalid.
    * @throws UnprocessableEntityException - When the key was already used with a different body.
    * @throws ServiceUnavailableException - When the job can't be queued.
    * @throws ConflictException - When the key keeps changing hands between requests.
@@ -127,18 +146,20 @@ export class EmailsService {
     input: SendEmailDto,
     idempotencyKey?: string,
   ): Promise<SendEmailResult> {
+    const content = await this.buildContent(input);
+
     // The email is counted before it's created, and given back whenever it
     // turns out not to be sent: a replay, a 422, or a 503 from the queue.
     const reservation = await this.rateLimits.reserveEmail(apiKey.userId);
     try {
       if (idempotencyKey === undefined) {
         this.refuseIfOverQuota(reservation);
-        const message = await this.createMessage(this.prisma, apiKey, input);
+        const message = await this.createMessage(this.prisma, apiKey, content);
         await this.enqueue(message.id);
         return { response: accepted(message.id), replayed: false };
       }
 
-      const requestHash = hashSendEmailRequest(input);
+      const requestHash = hashSendEmailRequest(input, content.variables ?? undefined);
       if (reservation.result && !reservation.result.allowed) {
         // Over the quota, a replay is still answered: it sends nothing new.
         const existing = await this.findKey(apiKey, idempotencyKey);
@@ -147,7 +168,7 @@ export class EmailsService {
       }
 
       for (let attempt = 1; attempt <= MAX_CLAIM_ATTEMPTS; attempt++) {
-        const claim = await this.claimKey(apiKey, idempotencyKey, requestHash, input);
+        const claim = await this.claimKey(apiKey, idempotencyKey, requestHash, content);
 
         if (claim.kind === 'created') {
           await this.enqueue(claim.messageId);
@@ -167,6 +188,43 @@ export class EmailsService {
       await reservation.release();
       throw error;
     }
+  }
+
+  /**
+   * Works out what the message will contain. Raw HTML is used as sent; a
+   * template's variables are checked and the template rendered.
+   *
+   * @param input - The validated request body (SendEmailDto).
+   * @returns Promise<EmailContent> - The recipient, subject, HTML, text, and the
+   *   template and checked variables when one is used.
+   * @throws BadRequestException - Listing every problem with the variables.
+   */
+  private async buildContent(input: SendEmailDto): Promise<EmailContent> {
+    if (input.templateId === undefined) {
+      // The DTO requires subject and html when there's no template.
+      return {
+        to: input.to,
+        subject: input.subject ?? '',
+        html: input.html ?? '',
+        text: input.text ?? null,
+        templateId: null,
+        variables: null,
+      };
+    }
+
+    const checked = checkTemplateVariables(input.templateId, input.variables);
+    if (!checked.ok) {
+      throw new BadRequestException(checked.errors);
+    }
+    const rendered = await renderTemplate(input.templateId, checked.variables, input.subject);
+    return {
+      to: input.to,
+      subject: rendered.subject,
+      html: rendered.html,
+      text: rendered.text,
+      templateId: input.templateId,
+      variables: checked.variables,
+    };
   }
 
   /**
@@ -219,6 +277,7 @@ export class EmailsService {
         from: true,
         to: true,
         subject: true,
+        templateId: true,
         attempts: true,
         providerMessageId: true,
         lastError: true,
@@ -247,7 +306,7 @@ export class EmailsService {
    * @param apiKey - The API key the request authenticated with (ApiKey).
    * @param key - The request's Idempotency-Key (string).
    * @param requestHash - The hash of the request body (string).
-   * @param input - The validated request body (SendEmailDto).
+   * @param content - What the message will contain (EmailContent).
    * @returns Promise<KeyClaim> - `created` with the new message's ID, `existing`
    *   with the message and body hash already stored for the key, or `gone` when
    *   the key that blocked this one disappeared before it could be read.
@@ -256,7 +315,7 @@ export class EmailsService {
     apiKey: ApiKey,
     key: string,
     requestHash: string,
-    input: SendEmailDto,
+    content: EmailContent,
   ): Promise<KeyClaim> {
     try {
       const message = await this.prisma.$transaction(async (tx) => {
@@ -265,7 +324,7 @@ export class EmailsService {
         await tx.idempotencyKey.deleteMany({
           where: { apiKeyId: apiKey.id, key, expiresAt: { lte: now } },
         });
-        const created = await this.createMessage(tx, apiKey, input);
+        const created = await this.createMessage(tx, apiKey, content);
         await tx.idempotencyKey.create({
           data: {
             apiKeyId: apiKey.id,
@@ -292,23 +351,25 @@ export class EmailsService {
    *
    * @param db - The Prisma client, or the transaction to write in (Prisma.TransactionClient).
    * @param apiKey - The API key sending the message (ApiKey).
-   * @param input - The validated request body (SendEmailDto).
+   * @param content - What the message contains (EmailContent).
    * @returns Promise<Message> - The stored message.
    */
   private createMessage(
     db: Prisma.TransactionClient,
     apiKey: ApiKey,
-    input: SendEmailDto,
+    content: EmailContent,
   ): Promise<Message> {
     return db.message.create({
       data: {
         userId: apiKey.userId,
         apiKeyId: apiKey.id,
         from: this.from,
-        to: input.to,
-        subject: input.subject,
-        html: input.html,
-        text: input.text ?? null,
+        to: content.to,
+        subject: content.subject,
+        html: content.html,
+        text: content.text,
+        templateId: content.templateId,
+        variables: content.variables ?? Prisma.DbNull,
         status: MessageStatus.queued,
         events: { create: { type: MessageEventType.queued, attempt: 0 } },
       },

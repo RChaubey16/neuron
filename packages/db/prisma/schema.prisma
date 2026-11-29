@@ -70,6 +70,12 @@ model Message {
   /// Sender as configured when the message was accepted, e.g. `Neuron <noreply@example.com>`.
   from              String
   subject           String        @db.VarChar(998)
+  /// The template the email was built from, e.g. `welcome`, or null for raw HTML.
+  /// Must be one of TEMPLATE_IDS in packages/core.
+  templateId        String?       @map("template_id") @db.VarChar(64)
+  /// The template's variables as sent (after checking), or null for raw HTML.
+  variables         Json?
+  /// The email's HTML. For a template, rendered when the API accepts the message.
   html              String
   text              String?
   status            MessageStatus @default(queued)
