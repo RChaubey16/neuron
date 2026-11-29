@@ -9,6 +9,12 @@ const OAUTH_TTL_SECONDS = 10 * 60;
 
 type CookieEnv = Pick<EnvironmentVariables, 'NODE_ENV' | 'COOKIE_DOMAIN'>;
 
+/**
+ * Builds the options every Neuron cookie shares.
+ *
+ * @param env - NODE_ENV and COOKIE_DOMAIN from the config (CookieEnv).
+ * @returns CookieOptions - HTTP-only, SameSite=Lax, and Secure in production.
+ */
 function baseOptions(env: CookieEnv): CookieOptions {
   return {
     httpOnly: true,
@@ -20,7 +26,13 @@ function baseOptions(env: CookieEnv): CookieOptions {
   };
 }
 
-/** The signed-in session, shared with the dashboard through COOKIE_DOMAIN. */
+/**
+ * Builds the options for the signed-in session cookie, shared with the
+ * dashboard through COOKIE_DOMAIN.
+ *
+ * @param env - NODE_ENV and COOKIE_DOMAIN from the config (CookieEnv).
+ * @returns CookieOptions - The shared options, plus the domain, path `/` and a 7-day lifetime.
+ */
 export function sessionCookieOptions(env: CookieEnv): CookieOptions {
   return {
     ...baseOptions(env),
@@ -31,8 +43,12 @@ export function sessionCookieOptions(env: CookieEnv): CookieOptions {
 }
 
 /**
- * Holds the OAuth state and PKCE verifier between the redirect to Google and
- * the callback. Signed so it can't be tampered with, and scoped to /auth/google.
+ * Builds the options for the OAuth cookie, which holds the state and PKCE
+ * verifier between the redirect to Google and the callback. Signed so it can't
+ * be tampered with, and scoped to /auth/google.
+ *
+ * @param env - NODE_ENV and COOKIE_DOMAIN from the config (CookieEnv).
+ * @returns CookieOptions - The shared options, signed, with a 10-minute lifetime.
  */
 export function oauthCookieOptions(env: CookieEnv): CookieOptions {
   return {
@@ -43,7 +59,13 @@ export function oauthCookieOptions(env: CookieEnv): CookieOptions {
   };
 }
 
-/** Options for clearCookie: the same domain and path, without maxAge. */
+/**
+ * Turns a cookie's options into options for clearCookie: the same domain and
+ * path, without maxAge.
+ *
+ * @param options - The options the cookie was set with (CookieOptions).
+ * @returns CookieOptions - A copy without maxAge.
+ */
 export function clearOptions(options: CookieOptions): CookieOptions {
   const cleared = { ...options };
   delete cleared.maxAge;

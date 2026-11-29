@@ -12,6 +12,30 @@ Neuron is a notification system (email in phase 1, SMS in phase 2). The plan, de
 
 ## Development rules
 
+### Function comments
+
+Every function gets a doc comment in this format: every service method, helper function, guard, lifecycle hook, job processor, private method and shared test helper (`test/support/`). Add it whenever you create a function, and update it whenever you change a function's parameters, return value or behaviour.
+
+```ts
+/**
+ * Creates a new user with the provided details.
+ *
+ * @param name - User's full name (string).
+ * @param email - User's email address (string).
+ * @param age - User's age (number).
+ * @returns Promise<User> - Returns the newly created user.
+ */
+async createUser(name: string, email: string, age: number): Promise<User> {
+  return this.userRepository.save({ name, email, age });
+}
+```
+
+- **Summary:** the first line says what the function does, starting with a verb ("Creates…", "Checks whether…"). Explain why the code works the way it does in the lines after it, before the tags.
+- **`@param`:** one per parameter, in order: `@param name - Description (type).` Mark optional parameters `(string, optional)` and give defaults `(number, defaults to 10,000)`. For a destructured parameter, use `params`.
+- **`@returns`:** always, even for `void`: `@returns Type - What comes back.`
+- **`@throws`:** one per error the caller should expect: `@throws NotFoundException - When….`
+- **Not needed for:** HTTP route handlers (controller methods with `@Get`, `@Post` and so on) and Next.js pages and layouts, which keep a one-line comment; constructors; inline callbacks passed to a framework (`useFactory`, validators); and helpers inside individual test files.
+
 ### Branching
 
 - `main` is the only long-lived branch. There is no `develop` branch.

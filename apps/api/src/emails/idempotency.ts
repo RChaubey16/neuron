@@ -17,9 +17,13 @@ export const MAX_IDEMPOTENCY_KEY_LENGTH = 255;
 const KEY_PATTERN = new RegExp(`^[\\x21-\\x7e]{1,${MAX_IDEMPOTENCY_KEY_LENGTH}}$`);
 
 /**
- * Reads the `Idempotency-Key` header. Returns undefined when it isn't sent, and
- * rejects a value that's empty, too long or has spaces or non-ASCII characters.
- * Node joins repeated headers with ", ", so sending the header twice is rejected too.
+ * Reads and checks the `Idempotency-Key` header. Node joins repeated headers
+ * with ", ", so sending the header twice is rejected too.
+ *
+ * @param header - The header's value, if it was sent (string | string[] | undefined).
+ * @returns string | undefined - The key, unchanged, or undefined when the header isn't sent.
+ * @throws BadRequestException - When the key is empty, too long, or has spaces
+ *   or non-ASCII characters.
  */
 export function parseIdempotencyKey(header: string | string[] | undefined): string | undefined {
   if (header === undefined) return undefined;
@@ -34,9 +38,13 @@ export function parseIdempotencyKey(header: string | string[] | undefined): stri
 }
 
 /**
- * Hex SHA-256 of the request, after validation and trimming, so a retry with the
+ * Hashes a send request, after validation and trimming, so a retry with the
  * same email is recognised and a different email under the same key is not.
- * The fields are hashed in a fixed order: the order a client sends them in doesn't matter.
+ * The fields are hashed in a fixed order: the order a client sends them in
+ * doesn't matter.
+ *
+ * @param input - The validated request body (SendEmailDto).
+ * @returns string - The hex SHA-256 of the recipient, subject, HTML and text.
  */
 export function hashSendEmailRequest(input: SendEmailDto): string {
   const fields = [input.to, input.subject, input.html, input.text ?? null];

@@ -10,6 +10,13 @@ export class EmailChannel implements Channel {
 
   constructor(@Inject(EMAIL_PROVIDER) private readonly provider: EmailProvider) {}
 
+  /**
+   * Sends the message as an email through the configured provider.
+   *
+   * @param message - The stored message to send (Message).
+   * @returns Promise<DeliveryResult> - The provider's ID for the email.
+   * @throws Error - When the provider doesn't accept the email.
+   */
   deliver(message: Message): Promise<DeliveryResult> {
     return this.provider.send({
       messageId: message.id,

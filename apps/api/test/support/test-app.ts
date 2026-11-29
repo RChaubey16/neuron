@@ -33,6 +33,12 @@ export class FakeGoogleOAuthService {
   );
 }
 
+/**
+ * Builds the Google profile the fake Google service returns.
+ *
+ * @param overrides - Fields to change from the default allowed, verified profile (Partial<GoogleProfile>).
+ * @returns GoogleProfile - The profile.
+ */
 export function googleProfile(overrides: Partial<GoogleProfile> = {}): GoogleProfile {
   return {
     googleId: 'google-user-1',
@@ -52,6 +58,12 @@ export interface TestApp {
   emailQueue: Queue<SendEmailJobData>;
 }
 
+/**
+ * Starts the real API app against the test database and Redis, with Google
+ * replaced by a fake.
+ *
+ * @returns Promise<TestApp> - The app and the services tests use directly.
+ */
 export async function createTestApp(): Promise<TestApp> {
   const google = new FakeGoogleOAuthService();
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
@@ -71,17 +83,35 @@ export async function createTestApp(): Promise<TestApp> {
   };
 }
 
+/**
+ * Empties every table, so each test starts from a clean database.
+ *
+ * @param prisma - The app's Prisma client (PrismaService).
+ * @returns Promise<void> - Resolves once the tables are empty.
+ */
 export async function resetDatabase(prisma: PrismaService): Promise<void> {
   await prisma.$executeRawUnsafe('TRUNCATE TABLE "messages", "api_keys", "users" CASCADE');
 }
 
-/** Removes every job from the queue (in the test Redis database). */
+/**
+ * Removes every job from the queue (in the test Redis database).
+ *
+ * @param queue - The queue to empty (Queue).
+ * @returns Promise<void> - Resolves once the queue is empty.
+ */
 export async function resetQueue(queue: Queue): Promise<void> {
   await queue.obliterate({ force: true });
 }
 
 let userCounter = 0;
 
+/**
+ * Creates a user, with a unique Google ID each time.
+ *
+ * @param prisma - The app's Prisma client (PrismaService).
+ * @param overrides - Email or Google ID to use instead of the defaults (Partial<Pick<User, 'email' | 'googleId'>>).
+ * @returns Promise<User> - The created user.
+ */
 export async function createUser(
   prisma: PrismaService,
   overrides: Partial<Pick<User, 'email' | 'googleId'>> = {},
@@ -96,7 +126,14 @@ export async function createUser(
   });
 }
 
-/** Creates an API key for the user and returns its ID and the full key to send. */
+/**
+ * Creates an API key for the user.
+ *
+ * @param prisma - The app's Prisma client (PrismaService).
+ * @param userId - ID of the user the key belongs to (string).
+ * @param name - The key's name (string, defaults to `test`).
+ * @returns Promise<{ id: string; key: string }> - The key's ID and the full key to send.
+ */
 export async function createApiKey(
   prisma: PrismaService,
   userId: string,
@@ -109,12 +146,23 @@ export async function createApiKey(
   return { id: created.id, key };
 }
 
-/** A Cookie header value for a signed-in session as this user. */
+/**
+ * Builds a Cookie header value for a signed-in session as this user.
+ *
+ * @param auth - The app's AuthService, which signs the token (AuthService).
+ * @param user - The user to sign in as; only its ID is used (Pick<User, 'id'>).
+ * @returns Promise<string> - The `neuron_session=<token>` header value.
+ */
 export async function sessionCookie(auth: AuthService, user: Pick<User, 'id'>): Promise<string> {
   return `${SESSION_COOKIE}=${await auth.createSessionToken(user)}`;
 }
 
-/** Set-Cookie headers from a supertest response, always as an array. */
+/**
+ * Reads the Set-Cookie headers from a supertest response.
+ *
+ * @param headers - The response headers (Record<string, unknown>).
+ * @returns string[] - The Set-Cookie values, always as an array.
+ */
 export function setCookies(headers: Record<string, unknown>): string[] {
   const value = headers['set-cookie'];
   if (Array.isArray(value)) return value.map(String);

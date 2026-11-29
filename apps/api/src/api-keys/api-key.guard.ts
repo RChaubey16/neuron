@@ -11,6 +11,14 @@ const BEARER_PATTERN = /^Bearer\s+(\S+)\s*$/i;
 export class ApiKeyGuard implements CanActivate {
   constructor(private readonly apiKeys: ApiKeysService) {}
 
+  /**
+   * Lets the request through when it sends a valid API key, and attaches the
+   * key and its user to the request.
+   *
+   * @param context - The current request's execution context (ExecutionContext).
+   * @returns Promise<boolean> - True when the key is valid.
+   * @throws UnauthorizedException - When the key is missing, malformed, unknown or revoked.
+   */
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const http = context.switchToHttp();
     const request = http.getRequest<AuthenticatedRequest>();

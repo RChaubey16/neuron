@@ -7,6 +7,9 @@ import { TEST_DATABASE_URL } from './test-env.mjs';
  * Runs once before the API tests: creates the test database if it doesn't
  * exist and applies every migration, so tests run against the real schema.
  * Needs the Docker Compose Postgres running (`pnpm infra:up`).
+ *
+ * @returns Promise<void> - Resolves once the database is ready.
+ * @throws Error - When Postgres can't be reached, or the database name is unexpected.
  */
 export default async function setup(): Promise<void> {
   const url = new URL(TEST_DATABASE_URL);

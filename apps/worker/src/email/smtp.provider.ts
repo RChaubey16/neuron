@@ -31,6 +31,13 @@ export class SmtpProvider implements EmailProvider {
     });
   }
 
+  /**
+   * Sends the email over SMTP, with Neuron's message ID in a header.
+   *
+   * @param email - The email to send (OutgoingEmail).
+   * @returns Promise<DeliveryResult> - The SMTP server's Message-ID for the email.
+   * @throws Error - When the server rejects the recipient or the connection fails.
+   */
   async send(email: OutgoingEmail): Promise<DeliveryResult> {
     const info = await this.transport.sendMail({
       from: email.from,
@@ -47,6 +54,11 @@ export class SmtpProvider implements EmailProvider {
     return { providerMessageId: info.messageId };
   }
 
+  /**
+   * Closes the pooled SMTP connections when the worker shuts down.
+   *
+   * @returns void - The pool is closed.
+   */
   close(): void {
     this.transport.close();
   }

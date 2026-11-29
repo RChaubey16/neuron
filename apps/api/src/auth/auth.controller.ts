@@ -48,6 +48,14 @@ interface OAuthCookie {
   codeVerifier: string;
 }
 
+/**
+ * Reads the OAuth cookie set when sign-in started.
+ *
+ * @param value - The signed cookie's value from cookie-parser; `false` when its
+ *   signature doesn't match (unknown).
+ * @returns OAuthCookie | null - The state and code verifier, or null when the
+ *   cookie is missing, tampered with or malformed.
+ */
 function parseOAuthCookie(value: unknown): OAuthCookie | null {
   // cookie-parser gives `false` for a signed cookie whose signature doesn't match.
   if (typeof value !== 'string') return null;
@@ -69,12 +77,26 @@ function parseOAuthCookie(value: unknown): OAuthCookie | null {
   return null;
 }
 
+/**
+ * Compares two strings in constant time, so the comparison doesn't reveal how
+ * much of a secret matched.
+ *
+ * @param a - The first string (string).
+ * @param b - The second string (string).
+ * @returns boolean - True when the strings are equal.
+ */
 function safeEqual(a: string, b: string): boolean {
   const left = Buffer.from(a);
   const right = Buffer.from(b);
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
+/**
+ * Picks the fields of a user that the API returns.
+ *
+ * @param user - The stored user (User).
+ * @returns UserResponse - The user's ID, email, name and avatar URL.
+ */
 function toUserResponse(user: User): UserResponse {
   return { id: user.id, email: user.email, name: user.name, avatarUrl: user.avatarUrl };
 }
@@ -170,6 +192,13 @@ export class AuthController {
     res.clearCookie(SESSION_COOKIE, clearOptions(sessionCookieOptions(this.cookieEnv)));
   }
 
+  /**
+   * Sends the browser to the dashboard's sign-in page with an error code.
+   *
+   * @param res - The response to redirect (Response).
+   * @param code - Why sign-in failed, sent as `?error=<code>` (CallbackErrorCode).
+   * @returns void - The redirect is sent on the response.
+   */
   private redirectWithError(res: Response, code: CallbackErrorCode): void {
     const url = new URL('/sign-in', this.webUrl);
     url.searchParams.set('error', code);

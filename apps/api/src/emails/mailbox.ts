@@ -9,8 +9,12 @@ const NAME_AND_ADDRESS = /^([^<>"\r\n]+?)\s*<([^<>\s]+)>$/;
 
 /**
  * Parses a sender like `Neuron <noreply@example.com>` or `noreply@example.com`.
- * Returns null for anything else, including names with quotes, angle brackets
- * or line breaks, which could be used to inject email headers.
+ * Names with quotes, angle brackets or line breaks are refused, since they
+ * could be used to inject email headers.
+ *
+ * @param value - The sender to parse (string).
+ * @returns Mailbox | null - The name (or null) and address, or null when the
+ *   value isn't a valid sender.
  */
 export function parseMailbox(value: string): Mailbox | null {
   const trimmed = value.trim();

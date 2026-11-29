@@ -10,16 +10,31 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     super({ adapter: createPrismaAdapter(config.get('DATABASE_URL', { infer: true })) });
   }
 
-  /** Connect at startup so a wrong DATABASE_URL stops the app instead of failing the first request. */
+  /**
+   * Connects at startup, so a wrong DATABASE_URL stops the app instead of
+   * failing the first request.
+   *
+   * @returns Promise<void> - Resolves once connected.
+   */
   async onModuleInit(): Promise<void> {
     await this.$connect();
   }
 
+  /**
+   * Closes the database connections when the app shuts down.
+   *
+   * @returns Promise<void> - Resolves once disconnected.
+   */
   async onModuleDestroy(): Promise<void> {
     await this.$disconnect();
   }
 
-  /** Throws if the database cannot answer a trivial query. */
+  /**
+   * Checks that the database answers a trivial query.
+   *
+   * @returns Promise<void> - Resolves when the database answers.
+   * @throws Error - When the database can't be reached.
+   */
   async ping(): Promise<void> {
     await this.$queryRaw`SELECT 1`;
   }

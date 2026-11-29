@@ -33,12 +33,23 @@ export class AuthService {
     this.allowedEmails = new Set(config.get('ALLOWED_EMAILS', { infer: true }));
   }
 
-  /** Whether this email may use Neuron. Checked at sign-in and on every request. */
+  /**
+   * Checks whether this email may use Neuron. Checked at sign-in and on every request.
+   *
+   * @param email - The account's email address, in any case (string).
+   * @returns boolean - True when the email is in ALLOWED_EMAILS.
+   */
   isAllowed(email: string): boolean {
     return this.allowedEmails.has(email.toLowerCase());
   }
 
-  /** Creates the user on first sign-in, or refreshes their profile on later ones. */
+  /**
+   * Creates the user on first sign-in, or refreshes their profile on later ones.
+   *
+   * @param profile - The verified profile from Google's ID token (GoogleProfile).
+   * @returns Promise<User> - The created or updated user.
+   * @throws SignInError - When the email isn't verified or isn't in ALLOWED_EMAILS.
+   */
   async signIn(profile: GoogleProfile): Promise<User> {
     if (!profile.emailVerified) throw new SignInError('email_not_verified');
     if (!this.isAllowed(profile.email)) throw new SignInError('not_allowed');
@@ -51,15 +62,24 @@ export class AuthService {
     });
   }
 
+  /**
+   * Signs a session token (a JWT) for the user, valid for the session lifetime.
+   *
+   * @param user - The user the session belongs to; only its ID is used (Pick<User, 'id'>).
+   * @returns Promise<string> - The signed token, to store in the session cookie.
+   */
   createSessionToken(user: Pick<User, 'id'>): Promise<string> {
     const payload: SessionPayload = { sub: user.id };
     return this.jwt.signAsync(payload);
   }
 
   /**
-   * Returns the user a session token belongs to, or null if the token is
-   * invalid or expired, the user no longer exists, or they were removed from
-   * ALLOWED_EMAILS since signing in.
+   * Finds the user a session token belongs to.
+   *
+   * @param token - The session cookie's value (string).
+   * @returns Promise<User | null> - The user, or null if the token is invalid or
+   *   expired, the user no longer exists, or they were removed from
+   *   ALLOWED_EMAILS since signing in.
    */
   async getUserFromSession(token: string): Promise<User | null> {
     let payload: SessionPayload;

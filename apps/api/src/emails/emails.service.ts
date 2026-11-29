@@ -86,6 +86,15 @@ export class EmailsService {
    *
    * If the job can't be queued, the message is marked failed and the client
    * gets a 503 to retry, rather than a 202 for an email that will never send.
+   *
+   * @param apiKey - The API key the request authenticated with (ApiKey).
+   * @param input - The validated request body (SendEmailDto).
+   * @param idempotencyKey - The request's Idempotency-Key, if it sent one (string, optional).
+   * @returns Promise<SendEmailResult> - The 202 response body, and whether it
+   *   replays an earlier request's response.
+   * @throws UnprocessableEntityException - When the key was already used with a different body.
+   * @throws ServiceUnavailableException - When the job can't be queued.
+   * @throws ConflictException - When the key keeps changing hands between requests.
    */
   async send(
     apiKey: ApiKey,
@@ -123,7 +132,15 @@ export class EmailsService {
     );
   }
 
-  /** A message the API key's user owns. Another user's message is reported as not found. */
+  /**
+   * Finds a message the API key's user owns, and returns its delivery status.
+   *
+   * @param apiKey - The API key the request authenticated with (ApiKey).
+   * @param id - The message ID (string).
+   * @returns Promise<EmailStatusResponse> - The message's status, attempts,
+   *   provider ID, last error and timestamps, without the body.
+   * @throws NotFoundException - When the message doesn't exist or belongs to another user.
+   */
   async getStatus(apiKey: ApiKey, id: string): Promise<EmailStatusResponse> {
     const message = await this.prisma.message.findFirst({
       where: { id, userId: apiKey.userId },
@@ -152,6 +169,14 @@ export class EmailsService {
    * primary key on (api_key_id, key) makes this insert fail (Postgres waits for
    * that request's transaction first), the message is rolled back, and the
    * other request's message is returned instead. Expired keys are ignored.
+   *
+   * @param apiKey - The API key the request authenticated with (ApiKey).
+   * @param key - The request's Idempotency-Key (string).
+   * @param requestHash - The hash of the request body (string).
+   * @param input - The validated request body (SendEmailDto).
+   * @returns Promise<KeyClaim> - `created` with the new message's ID, `existing`
+   *   with the message and body hash already stored for the key, or `gone` when
+   *   the key that blocked this one disappeared before it could be read.
    */
   private async claimKey(
     apiKey: ApiKey,
@@ -190,6 +215,14 @@ export class EmailsService {
     return existing ? { kind: 'existing', ...existing } : { kind: 'gone' };
   }
 
+  /**
+   * Stores a new message with status `queued`, sent from EMAIL_FROM.
+   *
+   * @param db - The Prisma client, or the transaction to write in (Prisma.TransactionClient).
+   * @param apiKey - The API key sending the message (ApiKey).
+   * @param input - The validated request body (SendEmailDto).
+   * @returns Promise<Message> - The stored message.
+   */
   private createMessage(
     db: Prisma.TransactionClient,
     apiKey: ApiKey,
@@ -209,6 +242,14 @@ export class EmailsService {
     });
   }
 
+  /**
+   * Adds the message's send job to the queue, using the message ID as the job
+   * ID. If Redis doesn't accept it in time, the message is marked failed.
+   *
+   * @param messageId - ID of the message to send (string).
+   * @returns Promise<void> - Resolves once Redis has accepted the job.
+   * @throws ServiceUnavailableException - When the job can't be queued.
+   */
   private async enqueue(messageId: string): Promise<void> {
     try {
       await withTimeout(
@@ -229,6 +270,11 @@ export class EmailsService {
   /**
    * Marks the message failed, and releases its Idempotency-Key so the client's
    * retry with the same key creates a new message instead of replaying this one.
+   * A failure here is logged, not thrown: the request fails with 503 either way.
+   *
+   * @param id - ID of the message that couldn't be queued (string).
+   * @param error - Why queueing failed, stored as the message's lastError (unknown).
+   * @returns Promise<void> - Resolves once the update has run or failed.
    */
   private async markUnqueued(id: string, error: unknown): Promise<void> {
     try {
@@ -250,11 +296,22 @@ export class EmailsService {
   }
 }
 
+/**
+ * Builds the 202 response for an accepted message.
+ *
+ * @param id - The message ID (string).
+ * @returns SendEmailResponse - The message ID with status `queued`.
+ */
 function accepted(id: string): SendEmailResponse {
   return { id, status: MessageStatus.queued };
 }
 
-/** Postgres refused an insert because the unique key already exists. */
+/**
+ * Checks whether Postgres refused an insert because the unique key already exists.
+ *
+ * @param error - The error Prisma threw (unknown).
+ * @returns boolean - True for Prisma's unique constraint error (P2002).
+ */
 function isUniqueViolation(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 }

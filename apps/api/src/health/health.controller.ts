@@ -43,6 +43,13 @@ export class HealthController {
     return response;
   }
 
+  /**
+   * Runs one dependency check with a timeout, and logs it when it fails.
+   *
+   * @param name - The dependency's name, for the log (string).
+   * @param check - Resolves when the dependency answers (() => Promise<void>).
+   * @returns Promise<CheckStatus> - `up` when the check passed in time, `down` otherwise.
+   */
   private async run(name: string, check: () => Promise<void>): Promise<CheckStatus> {
     try {
       await withTimeout(check(), CHECK_TIMEOUT_MS, `${name} health check`);

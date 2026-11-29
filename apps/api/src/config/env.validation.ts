@@ -25,7 +25,13 @@ export enum NodeEnv {
 
 const URL_OPTIONS = { require_tld: false, require_protocol: true, protocols: ['http', 'https'] };
 
-/** Splits a comma-separated list of emails into trimmed, lowercase entries. */
+/**
+ * Splits a comma-separated list of emails into trimmed, lowercase entries.
+ *
+ * @param value - The raw environment value (unknown).
+ * @returns unknown - The list of emails, or the value unchanged when it isn't a
+ *   string, so validation reports it.
+ */
 export function parseEmailList(value: unknown): unknown {
   if (typeof value !== 'string') return value;
   return value
@@ -105,6 +111,14 @@ export class EnvironmentVariables {
   COOKIE_DOMAIN?: string;
 }
 
+/**
+ * Validates the environment when the API starts, so a misconfigured deploy
+ * fails fast.
+ *
+ * @param config - The raw environment variables (Record<string, unknown>).
+ * @returns EnvironmentVariables - The validated variables, with defaults and types applied.
+ * @throws Error - Listing every invalid variable.
+ */
 export function validateEnv(config: Record<string, unknown>): EnvironmentVariables {
   const env = plainToInstance(EnvironmentVariables, config);
   const errors = validateSync(env, { skipMissingProperties: false });

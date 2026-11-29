@@ -35,6 +35,8 @@ export class EmailModule implements OnApplicationShutdown {
    * closes the provider. This runs in the last shutdown phase, after
    * @nestjs/bullmq has closed the worker and its jobs have finished, so no send
    * is cut off.
+   *
+   * @returns void - The provider is closed.
    */
   onApplicationShutdown(): void {
     this.provider.close?.();
