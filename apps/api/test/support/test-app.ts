@@ -5,6 +5,7 @@ import { EMAIL_QUEUE, type SendEmailJobData } from '@neuron/core';
 import type { User } from '@neuron/db';
 import type { Queue } from 'bullmq';
 import { vi } from 'vitest';
+import { generateApiKey } from '../../src/api-keys/api-key.js';
 import { AppModule } from '../../src/app.module.js';
 import { configureApp } from '../../src/app.setup.js';
 import { AuthService } from '../../src/auth/auth.service.js';
@@ -93,6 +94,19 @@ export async function createUser(
       name: 'Test User',
     },
   });
+}
+
+/** Creates an API key for the user and returns its ID and the full key to send. */
+export async function createApiKey(
+  prisma: PrismaService,
+  userId: string,
+  name = 'test',
+): Promise<{ id: string; key: string }> {
+  const { key, prefix, hash } = generateApiKey();
+  const created = await prisma.apiKey.create({
+    data: { userId, name, prefix, keyHash: hash },
+  });
+  return { id: created.id, key };
 }
 
 /** A Cookie header value for a signed-in session as this user. */

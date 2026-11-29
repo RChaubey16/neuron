@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { getQueueToken } from '@nestjs/bullmq';
 import { Test, type TestingModule } from '@nestjs/testing';
-import { EMAIL_QUEUE, type SendEmailJobData } from '@neuron/core';
+import { EMAIL_QUEUE, MAINTENANCE_QUEUE, type SendEmailJobData } from '@neuron/core';
 import type { Message, Prisma } from '@neuron/db';
 import type { Queue } from 'bullmq';
 import { vi } from 'vitest';
@@ -27,6 +27,7 @@ export interface TestWorker {
   module: TestingModule;
   prisma: PrismaService;
   queue: Queue<SendEmailJobData>;
+  maintenanceQueue: Queue;
 }
 
 /**
@@ -45,11 +46,15 @@ export async function createTestWorker(provider?: EmailProvider): Promise<TestWo
     module,
     prisma: module.get(PrismaService),
     queue: module.get<Queue<SendEmailJobData>>(getQueueToken(EMAIL_QUEUE)),
+    maintenanceQueue: module.get<Queue>(getQueueToken(MAINTENANCE_QUEUE)),
   };
 }
 
 export async function resetState(t: TestWorker): Promise<void> {
   await t.queue.obliterate({ force: true });
+  // The cleanup runs once as soon as the worker starts; let it finish first.
+  await waitForIdle(t.maintenanceQueue);
+  await t.maintenanceQueue.obliterate({ force: true });
   await t.prisma.$executeRawUnsafe('TRUNCATE TABLE "messages", "api_keys", "users" CASCADE');
 }
 
@@ -82,6 +87,17 @@ export async function createMessage(
       ...overrides,
     },
   });
+}
+
+/** Waits until a queue has no jobs waiting or running (scheduled future runs don't count). */
+export async function waitForIdle(queue: Queue, timeoutMs = 10_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const counts = await queue.getJobCounts('active', 'wait', 'prioritized');
+    if (counts['active'] === 0 && counts['wait'] === 0 && counts['prioritized'] === 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`Queue ${queue.name} did not become idle within ${timeoutMs}ms`);
 }
 
 /** Waits until a job has finished, one way or the other. */

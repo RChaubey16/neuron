@@ -16,3 +16,9 @@ export const SEND_EMAIL_JOB = 'send';
 export interface SendEmailJobData {
   messageId: string;
 }
+
+/** BullMQ queue for the worker's scheduled housekeeping jobs. */
+export const MAINTENANCE_QUEUE = 'maintenance';
+
+/** Job name for deleting expired `Idempotency-Key` records. */
+export const PURGE_IDEMPOTENCY_KEYS_JOB = 'purge-idempotency-keys';

@@ -42,8 +42,9 @@ model ApiKey {
   revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  messages Message[]
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages        Message[]
+  idempotencyKeys IdempotencyKey[]
 
   @@index([userId])
   @@map("api_keys")
@@ -80,11 +81,36 @@ model Message {
   createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   sentAt            DateTime?     @map("sent_at") @db.Timestamptz(3)
 
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  apiKey ApiKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  apiKey          ApiKey           @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+  idempotencyKeys IdempotencyKey[]
 
   /// The dashboard's message log: a user's messages, newest first.
   @@index([userId, createdAt(sort: Desc)])
   @@index([apiKeyId])
   @@map("messages")
+}
+
+/// An `Idempotency-Key` a client sent with `POST /v1/emails`, and the message it
+/// created. A retry with the same key and body gets that message back instead of
+/// sending a second email. Unique per API key, and kept for 24 hours.
+model IdempotencyKey {
+  apiKeyId    String   @map("api_key_id") @db.Uuid
+  /// The header's value, exactly as sent.
+  key         String   @db.VarChar(255)
+  /// Hex SHA-256 of the request body, to reject the same key with a different body.
+  requestHash String   @map("request_hash") @db.Char(64)
+  messageId   String   @map("message_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// After this the key is ignored, and the worker deletes it.
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(3)
+
+  apiKey  ApiKey  @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@id([apiKeyId, key])
+  @@index([messageId])
+  /// The worker's cleanup deletes by expiry.
+  @@index([expiresAt])
+  @@map("idempotency_keys")
 }
