@@ -7,6 +7,7 @@ import { validateEnv } from './config/env.validation.js';
 import { HealthModule } from './health/health.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { QueuesModule } from './queues/queues.module.js';
+import { RateLimitModule } from './rate-limit/rate-limit.module.js';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { QueuesModule } from './queues/queues.module.js';
     }),
     PrismaModule,
     QueuesModule,
+    RateLimitModule,
     HealthModule,
     AuthModule,
     ApiKeysModule,

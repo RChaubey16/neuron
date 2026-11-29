@@ -24,4 +24,10 @@ export const testEnv: Record<string, string> = {
   GOOGLE_CALLBACK_URL: 'http://localhost:4000/auth/google/callback',
   SESSION_SECRET: TEST_SESSION_SECRET,
   ALLOWED_EMAILS: `${TEST_ALLOWED_EMAIL},second@example.com`,
+  // High, so suites that make many requests from 127.0.0.1 never hit a limit.
+  // The rate-limit tests lower them on RateLimitService.limits.
+  RATE_LIMIT_API_KEY_PER_MINUTE: '100000',
+  RATE_LIMIT_EMAILS_PER_DAY: '100000',
+  RATE_LIMIT_IP_PER_MINUTE: '100000',
+  RATE_LIMIT_FAILED_AUTH_PER_MINUTE: '100000',
 };

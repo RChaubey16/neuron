@@ -97,6 +97,50 @@ describe('validateEnv', () => {
     );
   });
 
+  it('defaults the rate limits to the plan’s values, trusting no proxy', () => {
+    const env = validateEnv(validEnv);
+
+    expect(env).toMatchObject({
+      TRUST_PROXY_HOPS: 0,
+      RATE_LIMIT_API_KEY_PER_MINUTE: 60,
+      RATE_LIMIT_EMAILS_PER_DAY: 500,
+      RATE_LIMIT_IP_PER_MINUTE: 300,
+      RATE_LIMIT_FAILED_AUTH_PER_MINUTE: 20,
+    });
+  });
+
+  it('reads the rate limits and proxy hops from strings', () => {
+    const env = validateEnv({
+      ...validEnv,
+      TRUST_PROXY_HOPS: '1',
+      RATE_LIMIT_API_KEY_PER_MINUTE: '120',
+      RATE_LIMIT_EMAILS_PER_DAY: '100',
+      RATE_LIMIT_IP_PER_MINUTE: '600',
+      RATE_LIMIT_FAILED_AUTH_PER_MINUTE: '10',
+    });
+
+    expect(env.TRUST_PROXY_HOPS).toBe(1);
+    expect(env.RATE_LIMIT_API_KEY_PER_MINUTE).toBe(120);
+    expect(env.RATE_LIMIT_EMAILS_PER_DAY).toBe(100);
+    expect(env.RATE_LIMIT_IP_PER_MINUTE).toBe(600);
+    expect(env.RATE_LIMIT_FAILED_AUTH_PER_MINUTE).toBe(10);
+  });
+
+  it.each([
+    'RATE_LIMIT_API_KEY_PER_MINUTE',
+    'RATE_LIMIT_EMAILS_PER_DAY',
+    'RATE_LIMIT_IP_PER_MINUTE',
+    'RATE_LIMIT_FAILED_AUTH_PER_MINUTE',
+  ])('rejects %s of 0, a fraction or a word', (name) => {
+    for (const value of ['0', '1.5', 'many']) {
+      expect(() => validateEnv({ ...validEnv, [name]: value })).toThrow(new RegExp(name));
+    }
+  });
+
+  it.each(['-1', '6', 'true'])('rejects TRUST_PROXY_HOPS=%j', (hops) => {
+    expect(() => validateEnv({ ...validEnv, TRUST_PROXY_HOPS: hops })).toThrow(/TRUST_PROXY_HOPS/);
+  });
+
   it('lists every invalid variable in one error', () => {
     expect(() => validateEnv({ ...validEnv, NODE_ENV: 'staging', API_PORT: 'abc' })).toThrow(
       /NODE_ENV[\s\S]*API_PORT|API_PORT[\s\S]*NODE_ENV/,

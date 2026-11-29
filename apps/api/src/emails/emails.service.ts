@@ -21,6 +21,8 @@ import { Queue } from 'bullmq';
 import { withTimeout } from '../common/with-timeout.js';
 import type { EnvironmentVariables } from '../config/env.validation.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { rateLimitExceeded } from '../rate-limit/rate-limit.http.js';
+import { type EmailReservation, RateLimitService } from '../rate-limit/rate-limit.service.js';
 import { hashSendEmailRequest, IDEMPOTENCY_KEY_TTL_MS } from './idempotency.js';
 import type { SendEmailDto } from './send-email.dto.js';
 
@@ -33,6 +35,9 @@ export const ENQUEUE_TIMEOUT_MS = 5_000;
  * read (it expired, or its request failed to queue and released it).
  */
 const MAX_CLAIM_ATTEMPTS = 3;
+
+/** What the daily quota limits, for its 429 message. */
+const DAILY_QUOTA = 'emails today for this account';
 
 export interface SendEmailResponse {
   id: string;
@@ -89,6 +94,7 @@ export class EmailsService {
   constructor(
     private readonly prisma: PrismaService,
     @InjectQueue(EMAIL_QUEUE) private readonly queue: Queue<SendEmailJobData>,
+    private readonly rateLimits: RateLimitService,
     config: ConfigService<EnvironmentVariables, true>,
   ) {
     this.from = config.get('EMAIL_FROM', { infer: true });
@@ -113,41 +119,85 @@ export class EmailsService {
    * @throws UnprocessableEntityException - When the key was already used with a different body.
    * @throws ServiceUnavailableException - When the job can't be queued.
    * @throws ConflictException - When the key keeps changing hands between requests.
+   * @throws RateLimitExceededException - When the user has sent their daily
+   *   quota of emails. A replay is still answered: it sends nothing new.
    */
   async send(
     apiKey: ApiKey,
     input: SendEmailDto,
     idempotencyKey?: string,
   ): Promise<SendEmailResult> {
-    if (idempotencyKey === undefined) {
-      const message = await this.createMessage(this.prisma, apiKey, input);
-      await this.enqueue(message.id);
-      return { response: accepted(message.id), replayed: false };
-    }
-
-    const requestHash = hashSendEmailRequest(input);
-    for (let attempt = 1; attempt <= MAX_CLAIM_ATTEMPTS; attempt++) {
-      const claim = await this.claimKey(apiKey, idempotencyKey, requestHash, input);
-
-      if (claim.kind === 'created') {
-        await this.enqueue(claim.messageId);
-        return { response: accepted(claim.messageId), replayed: false };
+    // The email is counted before it's created, and given back whenever it
+    // turns out not to be sent: a replay, a 422, or a 503 from the queue.
+    const reservation = await this.rateLimits.reserveEmail(apiKey.userId);
+    try {
+      if (idempotencyKey === undefined) {
+        this.refuseIfOverQuota(reservation);
+        const message = await this.createMessage(this.prisma, apiKey, input);
+        await this.enqueue(message.id);
+        return { response: accepted(message.id), replayed: false };
       }
-      if (claim.kind === 'existing') {
-        if (claim.requestHash !== requestHash) {
-          throw new UnprocessableEntityException(
-            'This Idempotency-Key was already used with a different request body. ' +
-              'Use a new key for a different email.',
-          );
+
+      const requestHash = hashSendEmailRequest(input);
+      if (reservation.result && !reservation.result.allowed) {
+        // Over the quota, a replay is still answered: it sends nothing new.
+        const existing = await this.findKey(apiKey, idempotencyKey);
+        if (!existing) throw rateLimitExceeded(reservation.result, DAILY_QUOTA);
+        return replay(existing, requestHash);
+      }
+
+      for (let attempt = 1; attempt <= MAX_CLAIM_ATTEMPTS; attempt++) {
+        const claim = await this.claimKey(apiKey, idempotencyKey, requestHash, input);
+
+        if (claim.kind === 'created') {
+          await this.enqueue(claim.messageId);
+          return { response: accepted(claim.messageId), replayed: false };
         }
-        return { response: accepted(claim.messageId), replayed: true };
+        if (claim.kind === 'existing') {
+          await reservation.release();
+          return replay(claim, requestHash);
+        }
       }
-    }
 
-    // Only reachable if the key keeps changing hands between requests.
-    throw new ConflictException(
-      'Another request with this Idempotency-Key is in progress. Try again shortly.',
-    );
+      // Only reachable if the key keeps changing hands between requests.
+      throw new ConflictException(
+        'Another request with this Idempotency-Key is in progress. Try again shortly.',
+      );
+    } catch (error) {
+      await reservation.release();
+      throw error;
+    }
+  }
+
+  /**
+   * Refuses the request when the user's daily email quota is used up.
+   *
+   * @param reservation - The result of counting this email (EmailReservation).
+   * @returns void - Nothing, when the email is within the quota or couldn't be counted.
+   * @throws RateLimitExceededException - When the quota is used up.
+   */
+  private refuseIfOverQuota(reservation: EmailReservation): void {
+    if (reservation.result && !reservation.result.allowed) {
+      throw rateLimitExceeded(reservation.result, DAILY_QUOTA);
+    }
+  }
+
+  /**
+   * Finds the unexpired Idempotency-Key record for this API key and key.
+   *
+   * @param apiKey - The API key the request authenticated with (ApiKey).
+   * @param key - The request's Idempotency-Key (string).
+   * @returns Promise<{ messageId: string; requestHash: string } | null> - The
+   *   message it created and the hash of its body, or null when there's none.
+   */
+  private findKey(
+    apiKey: ApiKey,
+    key: string,
+  ): Promise<{ messageId: string; requestHash: string } | null> {
+    return this.prisma.idempotencyKey.findFirst({
+      where: { apiKeyId: apiKey.id, key, expiresAt: { gt: new Date() } },
+      select: { messageId: true, requestHash: true },
+    });
   }
 
   /**
@@ -232,10 +282,7 @@ export class EmailsService {
       if (!isUniqueViolation(error)) throw error;
     }
 
-    const existing = await this.prisma.idempotencyKey.findFirst({
-      where: { apiKeyId: apiKey.id, key, expiresAt: { gt: new Date() } },
-      select: { messageId: true, requestHash: true },
-    });
+    const existing = await this.findKey(apiKey, key);
     return existing ? { kind: 'existing', ...existing } : { kind: 'gone' };
   }
 
@@ -328,6 +375,28 @@ export class EmailsService {
       this.logger.error(`Could not mark message ${id} as failed: ${String(updateError)}`);
     }
   }
+}
+
+/**
+ * Answers a request that repeats an earlier one's Idempotency-Key.
+ *
+ * @param stored - The message the key created and the hash of its body
+ *   ({ messageId: string; requestHash: string }).
+ * @param requestHash - The hash of this request's body (string).
+ * @returns SendEmailResult - The earlier request's response, marked as a replay.
+ * @throws UnprocessableEntityException - When this request's body is different.
+ */
+function replay(
+  stored: { messageId: string; requestHash: string },
+  requestHash: string,
+): SendEmailResult {
+  if (stored.requestHash !== requestHash) {
+    throw new UnprocessableEntityException(
+      'This Idempotency-Key was already used with a different request body. ' +
+        'Use a new key for a different email.',
+    );
+  }
+  return { response: accepted(stored.messageId), replayed: true };
 }
 
 /**

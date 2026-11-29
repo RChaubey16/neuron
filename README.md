@@ -127,6 +127,23 @@ Returns `id`, `status`, `from`, `to`, `subject`, `attempts`, `providerMessageId`
 
 Messages accepted before step 7 have no events. Any of the user's API keys can read the user's messages. Another user's message, or an unknown ID, is `404`; an ID that isn't a UUID is `400`.
 
+## Rate limits
+
+| Limit                   | Default         | Counts                                                                           |
+| ----------------------- | --------------- | -------------------------------------------------------------------------------- |
+| Requests per API key    | 60 per minute   | Every request with a valid key, over a sliding minute                            |
+| Emails per user         | 500 per UTC day | New emails across all of a user's keys. Replays and refused requests don't count |
+| Requests per IP         | 300 per minute  | Every request except `GET /health`, signed in or not                             |
+| Invalid API keys per IP | 20 per minute   | Requests whose key is malformed, unknown or revoked. A missing key doesn't count |
+
+Over a limit, the API answers `429 Too Many Requests` with `Retry-After` (seconds to wait). Responses also carry `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (seconds until a request frees up): for the API key's limit on `/v1` routes, and for the IP's limit elsewhere. A 429 carries the headers of the limit that refused it.
+
+- An IP over the invalid-key limit is refused even with a valid key, until its failures are a minute old.
+- The daily email limit starts again at 00:00 UTC, when Resend's daily quota resets. Set `RATE_LIMIT_EMAILS_PER_DAY` to your Resend plan's daily limit. A replay of an `Idempotency-Key` is still answered once the limit is reached, since it sends nothing new.
+- The limits are counted in Redis. If Redis can't be reached, requests are let through rather than refused.
+
+Each limit is set by an environment variable (`RATE_LIMIT_API_KEY_PER_MINUTE`, `RATE_LIMIT_EMAILS_PER_DAY`, `RATE_LIMIT_IP_PER_MINUTE`, `RATE_LIMIT_FAILED_AUTH_PER_MINUTE`); see `.env.example`. Behind a proxy, set `TRUST_PROXY_HOPS` so the per-IP limits see the client's IP, not the proxy's.
+
 ## Deploying
 
 Production runs on a VPS with Coolify: one Docker image per app (`apps/*/Dockerfile`, built from the repo root with `turbo prune`), described in [`docker-compose.prod.yml`](docker-compose.prod.yml), with Coolify-managed Postgres and Redis and Resend sending the email. The step-by-step setup is in [`docs/deploy.md`](docs/deploy.md).

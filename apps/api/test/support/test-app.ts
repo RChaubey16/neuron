@@ -16,6 +16,12 @@ import type {
 } from '../../src/auth/google-oauth.service.js';
 import { GoogleOAuthService } from '../../src/auth/google-oauth.service.js';
 import { PrismaService } from '../../src/prisma/prisma.service.js';
+import {
+  RATE_LIMIT_KEY_PREFIX,
+  RATE_LIMIT_REDIS,
+  RateLimitService,
+} from '../../src/rate-limit/rate-limit.service.js';
+import type { Redis } from 'ioredis';
 import { TEST_ALLOWED_EMAIL } from './test-env.mjs';
 
 export const FAKE_GOOGLE_URL = 'https://accounts.google.com/o/oauth2/v2/auth?fake=1';
@@ -56,6 +62,8 @@ export interface TestApp {
   google: FakeGoogleOAuthService;
   auth: AuthService;
   emailQueue: Queue<SendEmailJobData>;
+  rateLimits: RateLimitService;
+  redis: Redis;
 }
 
 /**
@@ -80,6 +88,8 @@ export async function createTestApp(): Promise<TestApp> {
     google,
     auth: app.get(AuthService),
     emailQueue: app.get<Queue<SendEmailJobData>>(getQueueToken(EMAIL_QUEUE)),
+    rateLimits: app.get(RateLimitService),
+    redis: app.get<Redis>(RATE_LIMIT_REDIS),
   };
 }
 
@@ -104,6 +114,18 @@ export async function resetQueue(queue: Queue): Promise<void> {
 }
 
 let userCounter = 0;
+
+/**
+ * Deletes every rate-limit counter (in the test Redis database), so each test
+ * starts with full limits.
+ *
+ * @param redis - The rate limiter's Redis connection (Redis).
+ * @returns Promise<void> - Resolves once the counters are gone.
+ */
+export async function resetRateLimits(redis: Redis): Promise<void> {
+  const keys = await redis.keys(`${RATE_LIMIT_KEY_PREFIX}*`);
+  if (keys.length > 0) await redis.del(...keys);
+}
 
 /**
  * Creates a user, with a unique Google ID each time.

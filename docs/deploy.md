@@ -59,20 +59,22 @@ Neither database needs a public port.
 
 Coolify lists every variable from the compose file and won't deploy until the required ones are set.
 
-| Variable               | Value                                                         |
-| ---------------------- | ------------------------------------------------------------- |
-| `DATABASE_URL`         | Postgres internal URL from step 2                             |
-| `REDIS_URL`            | Redis internal URL from step 2                                |
-| `EMAIL_FROM`           | The sender from step 1                                        |
-| `RESEND_API_KEY`       | The Resend key from step 1                                    |
-| `WEB_URL`              | `https://neuron.example.com`                                  |
-| `GOOGLE_CLIENT_ID`     | From the Google OAuth client (same as local, or a new one)    |
-| `GOOGLE_CLIENT_SECRET` | From the Google OAuth client                                  |
-| `GOOGLE_CALLBACK_URL`  | `https://api.neuron.example.com/auth/google/callback`         |
-| `SESSION_SECRET`       | A new secret, not the local one: `openssl rand -base64 48`    |
-| `ALLOWED_EMAILS`       | Comma-separated Google accounts allowed to sign in            |
-| `COOKIE_DOMAIN`        | `.neuron.example.com`, so the dashboard and API share sign-in |
-| `WORKER_CONCURRENCY`   | Optional, default 5                                           |
+| Variable               | Value                                                                |
+| ---------------------- | -------------------------------------------------------------------- |
+| `DATABASE_URL`         | Postgres internal URL from step 2                                    |
+| `REDIS_URL`            | Redis internal URL from step 2                                       |
+| `EMAIL_FROM`           | The sender from step 1                                               |
+| `RESEND_API_KEY`       | The Resend key from step 1                                           |
+| `WEB_URL`              | `https://neuron.example.com`                                         |
+| `GOOGLE_CLIENT_ID`     | From the Google OAuth client (same as local, or a new one)           |
+| `GOOGLE_CLIENT_SECRET` | From the Google OAuth client                                         |
+| `GOOGLE_CALLBACK_URL`  | `https://api.neuron.example.com/auth/google/callback`                |
+| `SESSION_SECRET`       | A new secret, not the local one: `openssl rand -base64 48`           |
+| `ALLOWED_EMAILS`       | Comma-separated Google accounts allowed to sign in                   |
+| `COOKIE_DOMAIN`        | `.neuron.example.com`, so the dashboard and API share sign-in        |
+| `WORKER_CONCURRENCY`   | Optional, default 5                                                  |
+| `TRUST_PROXY_HOPS`     | Optional, default 1 (Coolify's proxy). See "Rate limits" below       |
+| `RATE_LIMIT_*`         | Optional. The four limits, with the plan's defaults (see the README) |
 
 Mark the secrets (`GOOGLE_CLIENT_SECRET`, `SESSION_SECRET`, `RESEND_API_KEY`, and the two database URLs) as secret in Coolify.
 
@@ -135,4 +137,5 @@ docker logs --tail 60 <container-name>
 - **Migrations:** the API container runs `prisma migrate deploy` before it starts the server. If a migration fails, the container exits instead of serving with an out-of-date schema; the error is in its logs.
 - **Health checks:** each image has a Docker `HEALTHCHECK`. The API checks `GET /health` (Postgres and Redis); the worker checks `GET /health` on port 4001 inside its container (Postgres, Redis and that the BullMQ worker is running); the dashboard checks that it serves its home page. Coolify shows the result, and its proxy stops routing to an unhealthy container. Docker restarts a container that crashes (`restart: unless-stopped`), but not one that is only unhealthy.
 - **Stopping the worker:** on a redeploy the worker gets SIGTERM, stops taking jobs, and finishes the ones in progress (each send gives up after 30 seconds). `stop_grace_period: 60s` gives it time before Docker kills it. Jobs still waiting stay in Redis and the new worker sends them. Its exit code is 0 or 143 (SIGTERM) after a clean stop; 137 means Docker killed it at the end of the grace period.
+- **Rate limits:** the API counts requests in Redis, so the limits hold across redeploys and API instances. The per-IP limits need the client's real IP: Coolify's proxy adds it to `X-Forwarded-For`, and `TRUST_PROXY_HOPS=1` tells the API to read it from there. If you put another proxy in front (for example Cloudflare's orange-cloud proxy), raise it by one; if it's too low, every client shares the proxy's IP and one client's traffic can block everyone. If Redis can't be reached, requests are let through rather than refused, and the API logs `Could not check the rate limit`.
 - **Duplicate sends:** each email is sent to Resend with its message ID as the idempotency key. If a worker dies after Resend accepted an email but before it recorded `sent`, the job runs again and Resend returns the first email instead of sending a second (for up to 24 hours).

@@ -2,6 +2,7 @@ import { Controller, Get, Logger, ServiceUnavailableException } from '@nestjs/co
 import { withTimeout } from '../common/with-timeout.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RedisHealthService } from '../queues/redis-health.service.js';
+import { SkipIpRateLimit } from '../rate-limit/ip-rate-limit.guard.js';
 
 type CheckStatus = 'up' | 'down';
 
@@ -18,6 +19,8 @@ const CHECK_TIMEOUT_MS = 2_000;
  * 503 otherwise, with the state of each one.
  */
 @Controller('health')
+// Docker and Coolify call this every 15 seconds; it must never be refused.
+@SkipIpRateLimit()
 export class HealthController {
   private readonly logger = new Logger(HealthController.name);
 
