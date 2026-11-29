@@ -37,6 +37,14 @@ services:
       SESSION_SECRET: ${SESSION_SECRET:?}
       ALLOWED_EMAILS: ${ALLOWED_EMAILS:?}
       COOKIE_DOMAIN: ${COOKIE_DOMAIN:?}
+      # Coolify's proxy is the one hop in front of the API, so the client's IP
+      # is read from X-Forwarded-For for the per-IP limits.
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
+      # Rate limits; the defaults are the plan's. Change them in Coolify.
+      RATE_LIMIT_API_KEY_PER_MINUTE: ${RATE_LIMIT_API_KEY_PER_MINUTE:-60}
+      RATE_LIMIT_EMAILS_PER_DAY: ${RATE_LIMIT_EMAILS_PER_DAY:-500}
+      RATE_LIMIT_IP_PER_MINUTE: ${RATE_LIMIT_IP_PER_MINUTE:-300}
+      RATE_LIMIT_FAILED_AUTH_PER_MINUTE: ${RATE_LIMIT_FAILED_AUTH_PER_MINUTE:-20}
     networks:
       - coolify
     # The image's HEALTHCHECK calls GET /health (Postgres and Redis).

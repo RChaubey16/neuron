@@ -109,6 +109,43 @@ export class EnvironmentVariables {
   @IsOptional()
   @Matches(/^\.?[a-z0-9.-]+$/i, { message: 'COOKIE_DOMAIN must be a domain name' })
   COOKIE_DOMAIN?: string;
+
+  /**
+   * How many proxies sit in front of the API and add X-Forwarded-For, so the
+   * client's IP can be read for the per-IP limits. 1 behind Coolify's proxy;
+   * 0 (trust no proxy) when the API is reached directly, as locally.
+   */
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(5)
+  TRUST_PROXY_HOPS: number = 0;
+
+  // --- Rate limits. See docs/neuron-phase-1-plan.md for why each exists. ---
+
+  /** Requests per API key per minute, over a sliding window. */
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  RATE_LIMIT_API_KEY_PER_MINUTE: number = 60;
+
+  /** Emails a user can send per UTC day, across all their keys. Match your Resend plan's daily limit. */
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  RATE_LIMIT_EMAILS_PER_DAY: number = 500;
+
+  /** Requests per client IP per minute, on every route except the health check. */
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  RATE_LIMIT_IP_PER_MINUTE: number = 300;
+
+  /** Requests with an invalid API key per client IP per minute, before that IP is refused. */
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  RATE_LIMIT_FAILED_AUTH_PER_MINUTE: number = 20;
 }
 
 /**
