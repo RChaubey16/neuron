@@ -2,7 +2,7 @@ import { createServer, type AddressInfo } from 'node:net';
 import type { ConfigService } from '@nestjs/config';
 import { describe, expect, it } from 'vitest';
 import type { EnvironmentVariables } from '../config/env.validation.js';
-import { SmtpProvider } from './smtp.provider.js';
+import { isPermanentSmtpError, SmtpDeliveryError, SmtpProvider } from './smtp.provider.js';
 
 function providerFor(port: number): SmtpProvider {
   const values: Record<string, unknown> = {
@@ -26,6 +26,33 @@ const email = {
   text: null,
 };
 
+/**
+ * A minimal SMTP server that accepts everything except the recipient, which it
+ * refuses with the given reply, e.g. `550 5.1.1 No such user`.
+ */
+async function rejectingSmtpServer(
+  rcptReply: string,
+): Promise<{ port: number; close: () => void }> {
+  const server = createServer((socket) => {
+    socket.write('220 fake.test ESMTP\r\n');
+    let buffer = '';
+    socket.on('data', (chunk: Buffer) => {
+      buffer += chunk.toString();
+      let end: number;
+      while ((end = buffer.indexOf('\r\n')) >= 0) {
+        const command = buffer.slice(0, 4).toUpperCase();
+        buffer = buffer.slice(end + 2);
+        if (command === 'RCPT') socket.write(`${rcptReply}\r\n`);
+        else if (command === 'QUIT') socket.end('221 Bye\r\n');
+        else socket.write('250 OK\r\n');
+      }
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  return { port, close: () => server.close() };
+}
+
 /** A port with nothing listening on it. */
 async function closedPort(): Promise<number> {
   const server = createServer();
@@ -39,8 +66,42 @@ describe('SmtpProvider', () => {
   it('fails when the SMTP server is unreachable', async () => {
     const provider = providerFor(await closedPort());
 
-    await expect(provider.send(email)).rejects.toThrow(/ECONNREFUSED/);
+    const error = await provider.send(email).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(SmtpDeliveryError);
+    expect(error).toMatchObject({ permanent: false, responseCode: null });
+    expect((error as Error).message).toMatch(/ECONNREFUSED/);
     provider.close();
+  });
+
+  it('marks a 5xx refusal of the recipient as permanent', async () => {
+    const server = await rejectingSmtpServer('550 5.1.1 No such user');
+    const provider = providerFor(server.port);
+
+    try {
+      const error = await provider.send(email).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(SmtpDeliveryError);
+      expect(error).toMatchObject({ permanent: true, responseCode: 550 });
+      expect((error as Error).message).toMatch(/No such user/);
+    } finally {
+      provider.close();
+      server.close();
+    }
+  });
+
+  it('marks a 4xx refusal of the recipient as temporary', async () => {
+    const server = await rejectingSmtpServer('451 4.7.1 Greylisted, try again later');
+    const provider = providerFor(server.port);
+
+    try {
+      const error = await provider.send(email).catch((e: unknown) => e);
+
+      expect(error).toMatchObject({ permanent: false, responseCode: 451 });
+    } finally {
+      provider.close();
+      server.close();
+    }
   });
 
   it('fails instead of waiting forever when the server never greets', async () => {
@@ -57,4 +118,44 @@ describe('SmtpProvider', () => {
       silent.close();
     }
   }, 15_000);
+});
+
+describe('SmtpProvider with a hostname that has several addresses', () => {
+  it('keeps the reasons when every address refuses the connection', async () => {
+    const port = await closedPort();
+    const values: Record<string, unknown> = { SMTP_HOST: 'localhost', SMTP_PORT: port };
+    const provider = new SmtpProvider({
+      get: (key: string) => values[key],
+    } as unknown as ConfigService<EnvironmentVariables, true>);
+
+    try {
+      const error = await provider.send(email).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(SmtpDeliveryError);
+      expect((error as Error).message).toMatch(/ECONNREFUSED/);
+    } finally {
+      provider.close();
+    }
+  });
+});
+
+describe('isPermanentSmtpError', () => {
+  it.each([550, 551, 552, 553, 554])('treats a %i reply as permanent', (code) => {
+    expect(isPermanentSmtpError(code, 'EENVELOPE')).toBe(true);
+  });
+
+  it.each([421, 450, 451, 452])('retries a %i reply', (code) => {
+    expect(isPermanentSmtpError(code, 'EENVELOPE')).toBe(false);
+  });
+
+  it('retries a failed login, even with a 5xx reply', () => {
+    expect(isPermanentSmtpError(535, 'EAUTH')).toBe(false);
+  });
+
+  it.each(['ECONNECTION', 'ETIMEDOUT', 'ESOCKET', null])(
+    'retries an error with no reply (%s)',
+    (code) => {
+      expect(isPermanentSmtpError(null, code)).toBe(false);
+    },
+  );
 });

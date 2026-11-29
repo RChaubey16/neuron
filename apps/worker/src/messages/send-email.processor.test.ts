@@ -1,7 +1,7 @@
 import { UnrecoverableError } from 'bullmq';
 import { describe, expect, it } from 'vitest';
 import { describeError } from './message-sender.service.js';
-import { parseJobData } from './send-email.processor.js';
+import { isLastAttempt, parseJobData } from './send-email.processor.js';
 
 describe('parseJobData', () => {
   it('accepts a message ID that is a UUID', () => {
@@ -41,5 +41,20 @@ describe('describeError', () => {
 
     expect(described).toHaveLength(1000);
     expect(described.endsWith('…')).toBe(true);
+  });
+});
+
+describe('isLastAttempt', () => {
+  it.each([
+    [0, 5, false],
+    [3, 5, false],
+    [4, 5, true],
+    [0, 1, true],
+  ])('with %i failed attempts out of %i, returns %s', (attemptsMade, attempts, expected) => {
+    expect(isLastAttempt({ attemptsMade, opts: { attempts } })).toBe(expected);
+  });
+
+  it('treats a job without an attempts option as having one try', () => {
+    expect(isLastAttempt({ attemptsMade: 0, opts: {} })).toBe(true);
   });
 });

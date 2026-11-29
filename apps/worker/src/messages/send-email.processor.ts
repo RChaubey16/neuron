@@ -10,6 +10,19 @@ import { type DeliveryOutcome, MessageSender } from './message-sender.service.js
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
+ * Checks whether BullMQ will run the job again if this attempt fails. During an
+ * attempt, attemptsMade counts the attempts that already failed. A job added
+ * without `attempts` gets one try.
+ *
+ * @param job - The job being processed; only attemptsMade and opts are used
+ *   (Pick<Job<unknown>, 'attemptsMade' | 'opts'>).
+ * @returns boolean - True when this is the job's last attempt.
+ */
+export function isLastAttempt(job: Pick<Job<unknown>, 'attemptsMade' | 'opts'>): boolean {
+  return job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
+}
+
+/**
  * Checks a job's payload. Anything malformed can never succeed, so it isn't retried.
  *
  * @param data - The job's data from Redis (unknown).
@@ -65,11 +78,16 @@ export class SendEmailProcessor
   }
 
   /**
-   * Sends the email a job is for, and logs the outcome.
+   * Makes one attempt to send the email a job is for, and logs the outcome.
+   * A failed attempt is thrown back to BullMQ: a plain Error when it should
+   * retry (after the job's backoff), an UnrecoverableError when the message
+   * failed for good, which moves the job to BullMQ's failed (dead-letter) set.
    *
    * @param job - The BullMQ job (Job<unknown>).
-   * @returns Promise<DeliveryOutcome> - What happened, stored on the completed job in Redis.
-   * @throws UnrecoverableError - When the job's name or payload is invalid.
+   * @returns Promise<DeliveryOutcome> - `sent` or `skipped`, stored on the completed job in Redis.
+   * @throws Error - When the attempt failed and will be retried.
+   * @throws UnrecoverableError - When the message failed for good, or the job's
+   *   name or payload is invalid.
    */
   async process(job: Job<unknown>): Promise<DeliveryOutcome> {
     if (job.name !== SEND_EMAIL_JOB) {
@@ -77,14 +95,32 @@ export class SendEmailProcessor
     }
     const { messageId } = parseJobData(job.data);
 
-    const outcome = await this.sender.deliver(messageId);
-    if (outcome.result === 'sent') {
-      this.logger.log(`Sent message ${messageId} (provider ID ${outcome.providerMessageId})`);
-    } else if (outcome.reason === 'not_found') {
-      this.logger.warn(`Skipped message ${messageId}: it no longer exists`);
-    } else {
-      this.logger.warn(`Skipped message ${messageId}: its status is ${outcome.status}`);
+    const outcome = await this.sender.deliver(messageId, { lastAttempt: isLastAttempt(job) });
+    switch (outcome.result) {
+      case 'sent':
+        this.logger.log(
+          `Sent message ${messageId} on attempt ${outcome.attempt} ` +
+            `(provider ID ${outcome.providerMessageId})`,
+        );
+        return outcome;
+      case 'retrying':
+        this.logger.warn(
+          `Attempt ${outcome.attempt} for message ${messageId} failed, will retry: ${outcome.error}`,
+        );
+        throw new Error(outcome.error);
+      case 'failed':
+        this.logger.error(
+          `Message ${messageId} failed on attempt ${outcome.attempt}` +
+            `${outcome.permanent ? ' (permanent error)' : ', no attempts left'}: ${outcome.error}`,
+        );
+        throw new UnrecoverableError(outcome.error);
+      case 'skipped':
+        this.logger.warn(
+          outcome.reason === 'not_found'
+            ? `Skipped message ${messageId}: it no longer exists`
+            : `Skipped message ${messageId}: its status is ${outcome.status}`,
+        );
+        return outcome;
     }
-    return outcome;
   }
 }

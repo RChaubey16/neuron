@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { MessageStatus, type User } from '@neuron/db';
+import { MessageEventType, MessageStatus, type User } from '@neuron/db';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -72,7 +72,54 @@ describe('GET /v1/emails/:id (e2e)', () => {
         lastError: null,
         createdAt: stored.createdAt.toISOString(),
         sentAt: null,
+        events: [
+          { type: 'queued', attempt: 0, error: null, createdAt: expect.any(String) as string },
+        ],
       });
+    });
+
+    it('returns the timeline of a message that was retried, oldest first', async () => {
+      const id = await sendEmail();
+      const start = Date.now();
+      await t.prisma.messageEvent.createMany({
+        data: [
+          {
+            messageId: id,
+            type: MessageEventType.attempt_failed,
+            attempt: 1,
+            error: 'Error: timeout',
+            createdAt: new Date(start + 60_000),
+          },
+          {
+            messageId: id,
+            type: MessageEventType.sent,
+            attempt: 2,
+            createdAt: new Date(start + 180_000),
+          },
+        ],
+      });
+
+      const body = (await getStatus(id).expect(200)).body as {
+        events: { type: string; attempt: number; error: string | null }[];
+      };
+
+      expect(body.events.map(({ type, attempt, error }) => ({ type, attempt, error }))).toEqual([
+        { type: 'queued', attempt: 0, error: null },
+        { type: 'attempt_failed', attempt: 1, error: 'Error: timeout' },
+        { type: 'sent', attempt: 2, error: null },
+      ]);
+    });
+
+    it('does not return another message’s events', async () => {
+      const first = await sendEmail();
+      const second = await sendEmail();
+      await t.prisma.messageEvent.create({
+        data: { messageId: second, type: MessageEventType.sent, attempt: 1 },
+      });
+
+      const body = (await getStatus(first).expect(200)).body as { events: unknown[] };
+
+      expect(body.events).toHaveLength(1);
     });
 
     it('returns the current status once the worker has sent it', async () => {

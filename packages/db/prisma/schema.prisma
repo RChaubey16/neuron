@@ -84,6 +84,7 @@ model Message {
   user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   apiKey          ApiKey           @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
   idempotencyKeys IdempotencyKey[]
+  events          MessageEvent[]
 
   /// The dashboard's message log: a user's messages, newest first.
   @@index([userId, createdAt(sort: Desc)])
@@ -113,4 +114,37 @@ model IdempotencyKey {
   /// The worker's cleanup deletes by expiry.
   @@index([expiresAt])
   @@map("idempotency_keys")
+}
+
+/// Must match MESSAGE_EVENT_TYPES in packages/core (checked by a test in apps/api).
+enum MessageEventType {
+  /// The API accepted the message and queued it.
+  queued
+  /// A send attempt failed and will be retried.
+  attempt_failed
+  /// The provider accepted the email.
+  sent
+  /// The message won't be sent: retries ran out, the error was permanent, or it couldn't be queued.
+  failed
+
+  @@map("message_event_type")
+}
+
+/// One step in a message's life, for its timeline: accepted, each failed
+/// attempt, and how it ended. Every send attempt writes exactly one event.
+model MessageEvent {
+  id        String           @id @default(uuid(7)) @db.Uuid
+  messageId String           @map("message_id") @db.Uuid
+  type      MessageEventType
+  /// Which send attempt this is about, from 1. 0 for events before any attempt.
+  attempt   Int
+  /// Why the attempt failed, for `attempt_failed` and `failed`.
+  error     String?
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  /// A message's timeline, oldest first.
+  @@index([messageId, createdAt])
+  @@map("message_events")
 }
