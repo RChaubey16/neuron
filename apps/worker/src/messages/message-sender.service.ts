@@ -14,6 +14,13 @@ export type DeliveryOutcome =
   | { result: 'skipped'; reason: 'not_found' }
   | { result: 'skipped'; reason: 'not_sendable'; status: MessageStatus };
 
+/**
+ * Turns an error into the text stored as a message's lastError, capped at
+ * 1,000 characters.
+ *
+ * @param error - What the provider threw (unknown).
+ * @returns string - The error's name and message, shortened if needed.
+ */
 export function describeError(error: unknown): string {
   const text = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
   return text.length > MAX_ERROR_LENGTH ? `${text.slice(0, MAX_ERROR_LENGTH - 1)}…` : text;
@@ -33,8 +40,13 @@ export class MessageSender {
    *
    * Skips messages that no longer exist, and messages that aren't queued or
    * sending: one the API marked failed because queueing timed out, or one
-   * already sent. Throws if the provider doesn't accept the email, after
-   * marking the message failed.
+   * already sent.
+   *
+   * @param messageId - ID of the message to send (string).
+   * @returns Promise<DeliveryOutcome> - `sent` with the provider's ID, or
+   *   `skipped` with the reason.
+   * @throws Error - When the provider doesn't accept the email, after the
+   *   message is marked failed.
    */
   async deliver(messageId: string): Promise<DeliveryOutcome> {
     // Claim the message and count the attempt in one conditional update, so a

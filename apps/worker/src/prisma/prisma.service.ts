@@ -10,11 +10,20 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     super({ adapter: createPrismaAdapter(config.get('DATABASE_URL', { infer: true })) });
   }
 
-  /** Connect at startup so a wrong DATABASE_URL stops the worker before it takes jobs. */
+  /**
+   * Connects at startup, so a wrong DATABASE_URL stops the worker before it takes jobs.
+   *
+   * @returns Promise<void> - Resolves once connected.
+   */
   async onModuleInit(): Promise<void> {
     await this.$connect();
   }
 
+  /**
+   * Closes the database connections when the worker shuts down.
+   *
+   * @returns Promise<void> - Resolves once disconnected.
+   */
   async onModuleDestroy(): Promise<void> {
     await this.$disconnect();
   }

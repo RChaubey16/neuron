@@ -45,6 +45,14 @@ export class GoogleOAuthService {
     });
   }
 
+  /**
+   * Starts a Google sign-in: creates the OAuth state and PKCE verifier, and the
+   * consent screen URL that carries them.
+   *
+   * @returns Promise<GoogleAuthorizationRequest> - The URL to redirect to, and the
+   *   state and code verifier to keep in the browser's OAuth cookie.
+   * @throws GoogleOAuthError - When no PKCE code challenge could be created.
+   */
   async createAuthorizationRequest(): Promise<GoogleAuthorizationRequest> {
     const state = randomBytes(32).toString('base64url');
     const { codeVerifier, codeChallenge } = await this.client.generateCodeVerifierAsync();
@@ -65,8 +73,13 @@ export class GoogleOAuthService {
   }
 
   /**
-   * Exchanges the authorization code for tokens and returns the profile from
-   * the ID token, after verifying its signature, issuer, audience and expiry.
+   * Exchanges the authorization code for tokens and reads the profile from the
+   * ID token, after verifying its signature, issuer, audience and expiry.
+   *
+   * @param code - The authorization code Google sent to the callback (string).
+   * @param codeVerifier - The PKCE verifier stored when sign-in started (string).
+   * @returns Promise<GoogleProfile> - The account's ID, lowercase email, name and avatar.
+   * @throws GoogleOAuthError - When Google returns no ID token, or one without an ID or email.
    */
   async getProfile(code: string, codeVerifier: string): Promise<GoogleProfile> {
     const { tokens } = await this.client.getToken({ code, codeVerifier });

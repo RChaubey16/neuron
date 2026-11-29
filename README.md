@@ -84,6 +84,31 @@ A message moves from `queued` to `sending` to `sent`, or to `failed` with the re
 
 The sender is always `EMAIL_FROM`. Unknown fields (including `from`) are rejected with `400`. If the queue is unavailable the API answers `503` and the email is not sent; retrying is safe.
 
+### Safe retries with `Idempotency-Key`
+
+Send an `Idempotency-Key` header (1–255 printable ASCII characters with no spaces, such as a UUID) to make a request safe to retry after a timeout or network error:
+
+```sh
+curl -X POST http://localhost:4000/v1/emails \
+  -H "Authorization: Bearer nrn_..." \
+  -H "Idempotency-Key: 0194f7a2-5b3c-7d4e-8f90-123456789abc" \
+  -H "Content-Type: application/json" \
+  -d '{"to": "someone@example.com", "subject": "Hello", "html": "<p>Hello!</p>"}'
+```
+
+- The same key with the same body, within 24 hours, gets the first response back (the same message ID) with `Idempotent-Replayed: true`, and no second email is sent. This holds for requests that arrive at the same time too.
+- The same key with a different body is rejected with `422`.
+- Keys are separate per API key. After 24 hours a key can be used again.
+- If the first request got a `503`, the key isn't kept, so retrying with it sends the email.
+
+## Checking an email's status
+
+```sh
+curl http://localhost:4000/v1/emails/<id> -H "Authorization: Bearer nrn_..."
+```
+
+Returns `id`, `status`, `from`, `to`, `subject`, `attempts`, `providerMessageId`, `lastError`, `createdAt` and `sentAt` (not the body). Any of the user's API keys can read the user's messages. Another user's message, or an unknown ID, is `404`; an ID that isn't a UUID is `400`.
+
 ## Deploying
 
 Production runs on a VPS with Coolify: one Docker image per app (`apps/*/Dockerfile`, built from the repo root with `turbo prune`), described in [`docker-compose.prod.yml`](docker-compose.prod.yml), with Coolify-managed Postgres and Redis and Resend sending the email. The step-by-step setup is in [`docs/deploy.md`](docs/deploy.md).

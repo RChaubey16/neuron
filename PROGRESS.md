@@ -2,8 +2,8 @@
 
 Where Neuron's build stands, so work can be picked up at any time. The plan and its decisions are in [`docs/neuron-phase-1-plan.md`](docs/neuron-phase-1-plan.md); the workflow rules are in [`CLAUDE.md`](CLAUDE.md).
 
-**Last updated:** 2026-11-27
-**Now:** steps 1–5 are merged and Neuron is live at https://neuron.ruturaj.xyz (dashboard placeholder) and https://api.neuron.ruturaj.xyz. Production was checked end to end on 2026-11-27, including a real email through Resend. CI for pull requests is in review ([PR #8](https://github.com/RChaubey16/neuron/pull/8)). Next is step 6, which starts when the user gives the go-ahead.
+**Last updated:** 2026-11-29
+**Now:** steps 1–5 are merged and Neuron is live at https://neuron.ruturaj.xyz (dashboard placeholder) and https://api.neuron.ruturaj.xyz. Production was checked end to end on 2026-11-27, including a real email through Resend. CI runs on every PR ([PR #8](https://github.com/RChaubey16/neuron/pull/8), merged) and `main` is protected. Step 6 is in review ([PR #9](https://github.com/RChaubey16/neuron/pull/9)).
 
 ## Build order
 
@@ -14,7 +14,7 @@ Where Neuron's build stands, so work can be picked up at any time. The plan and 
 | 3   | `POST /v1/emails` queues messages                     | Merged      | [#3](https://github.com/RChaubey16/neuron/pull/3)                                                        |
 | 4   | Worker sends through Mailpit and updates status       | Merged      | [#4](https://github.com/RChaubey16/neuron/pull/4)                                                        |
 | 5   | Resend provider, Dockerfiles, first deploy to Coolify | Merged      | [#5](https://github.com/RChaubey16/neuron/pull/5), fix [#6](https://github.com/RChaubey16/neuron/pull/6) |
-| 6   | `GET /v1/emails/:id` and idempotency                  | Not started |                                                                                                          |
+| 6   | `GET /v1/emails/:id` and idempotency                  | In review   | [#9](https://github.com/RChaubey16/neuron/pull/9)                                                        |
 | 7   | Retries, backoff, dead-letter state, message events   | Not started |                                                                                                          |
 | 8   | Rate limiting                                         | Not started |                                                                                                          |
 | 9   | React Email templates with typed variables            | Not started |                                                                                                          |
@@ -30,6 +30,8 @@ Branch names and commit messages for each step are in the plan's build order. Fi
 - **Google sign-in:** tested end to end with a real Google account. Sessions are a 7-day JWT cookie. `ALLOWED_EMAILS` is checked on every request.
 - **API keys:** create, list and revoke from the dashboard API. Keys are stored as a SHA-256 hash and a display prefix. `GET /v1/me` checks a key.
 - **Sending:** `POST /v1/emails` stores the message and queues a job, and answers 503 quickly if Redis is down.
+- **Status:** `GET /v1/emails/:id` returns a message's status, attempts, provider ID, last error and timestamps (not the body). Any of the user's API keys can read it; another user's message is a 404, like an unknown ID.
+- **Idempotency:** an `Idempotency-Key` header on `POST /v1/emails` is remembered for 24 hours per API key (`idempotency_keys` table). The same key and body returns the first message ID with `Idempotent-Replayed: true`, including for simultaneous requests; a different body gets 422. A request that got 503 releases its key. The worker deletes expired keys hourly (a BullMQ job scheduler on the `maintenance` queue), and the API ignores them in the meantime.
 - **Worker:** `apps/worker` takes jobs from the queue and sends through SMTP (Mailpit locally), then records `sent` with the provider's ID, or `failed` with the error. It skips messages that aren't `queued` or `sending`, sends emails queued while it was down as soon as it starts, and finishes in-flight jobs on SIGTERM. Tested end to end with real API → Redis → worker → Mailpit.
 - **Resend:** `EMAIL_PROVIDER=resend` sends through the Resend API with the message ID as the idempotency key, a 30-second timeout, and errors that carry Resend's status and code. Tested against a fake Resend API, and in production: a real email was `sent` on the first attempt in 0.45 s and arrived.
 - **Docker:** one image per app (`apps/*/Dockerfile`, Node 24 Alpine, `turbo prune`, non-root, with a `HEALTHCHECK`). The API image runs `prisma migrate deploy` before starting. Tested locally: all three containers healthy, migrations applied to an empty database, an email sent through the API and worker containers to Mailpit, and a clean worker stop with jobs in flight.
@@ -51,7 +53,7 @@ Things earlier steps left for later steps. Tick them off as they're handled.
 - [x] **Deploy:** first deploy to Coolify (2026-11-27). The API applied its migrations and all three containers are healthy, after joining the API and worker to the `coolify` network ([PR #6](https://github.com/RChaubey16/neuron/pull/6)).
 - [x] **Deploy:** after PR #6, a redeploy kept `api` and `worker` on the `coolify` network. Sign-in, API key auth and a real Resend send all work in production (2026-11-27).
 - [x] **Step 5:** run `prisma migrate deploy` when the API container starts.
-- [ ] **CI:** after PR #8 merges, protect `main` in GitHub (Settings > Branches): require a PR and the five CI checks (`Format, lint, typecheck, test, build`, `Migrations match the Prisma schema`, `Docker image (api)`, `(worker)`, `(web)`) to pass before merging.
+- [x] **CI:** after PR #8 merges, protect `main` in GitHub (Settings > Branches): require a PR and the five CI checks (`Format, lint, typecheck, test, build`, `Migrations match the Prisma schema`, `Docker image (api)`, `(worker)`, `(web)`) to pass before merging. Done with `gh` on 2026-11-29, with the branch up to date, resolved comment threads, and admins included.
 - [ ] **CI:** check whether Coolify deploys on every push to `main`. If so, switch it to a deploy webhook that CI calls only after `main` passes, and add a `GET /health` smoke check after the deploy.
 - [ ] **Step 7:** today a failed send marks the message `failed` at once and the job isn't retried. Step 7 keeps the message in `sending` between attempts, marks it `failed` only when retries run out or the error is permanent (e.g. SMTP 5xx), and records each attempt in `message_events`.
 - [ ] **Step 7:** delivery is at-least-once. If a worker dies after the provider accepted an email but before the status update, BullMQ re-runs the stalled job and the email is sent twice. With Resend this is now handled for 24 hours by the idempotency key; SMTP has no equivalent. `ResendApiError` carries `statusCode` and `code` for telling permanent errors (most 4xx) from retryable ones (429, 5xx, timeouts).

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { getQueueToken } from '@nestjs/bullmq';
 import { Test, type TestingModule } from '@nestjs/testing';
-import { EMAIL_QUEUE, type SendEmailJobData } from '@neuron/core';
+import { EMAIL_QUEUE, MAINTENANCE_QUEUE, type SendEmailJobData } from '@neuron/core';
 import type { Message, Prisma } from '@neuron/db';
 import type { Queue } from 'bullmq';
 import { vi } from 'vitest';
@@ -27,11 +27,15 @@ export interface TestWorker {
   module: TestingModule;
   prisma: PrismaService;
   queue: Queue<SendEmailJobData>;
+  maintenanceQueue: Queue;
 }
 
 /**
  * Starts the real worker module: it connects to the test database and Redis
- * and starts processing jobs. Pass a provider to replace SMTP.
+ * and starts processing jobs.
+ *
+ * @param provider - A provider to send through instead of SMTP (EmailProvider, optional).
+ * @returns Promise<TestWorker> - The module, its Prisma client and both queues.
  */
 export async function createTestWorker(provider?: EmailProvider): Promise<TestWorker> {
   let builder = Test.createTestingModule({ imports: [WorkerModule] });
@@ -45,15 +49,32 @@ export async function createTestWorker(provider?: EmailProvider): Promise<TestWo
     module,
     prisma: module.get(PrismaService),
     queue: module.get<Queue<SendEmailJobData>>(getQueueToken(EMAIL_QUEUE)),
+    maintenanceQueue: module.get<Queue>(getQueueToken(MAINTENANCE_QUEUE)),
   };
 }
 
+/**
+ * Empties both queues and every table, so each test starts clean. Waits for the
+ * startup cleanup job to finish before emptying the maintenance queue.
+ *
+ * @param t - The running test worker (TestWorker).
+ * @returns Promise<void> - Resolves once everything is empty.
+ */
 export async function resetState(t: TestWorker): Promise<void> {
   await t.queue.obliterate({ force: true });
+  // The cleanup runs once as soon as the worker starts; let it finish first.
+  await waitForIdle(t.maintenanceQueue);
+  await t.maintenanceQueue.obliterate({ force: true });
   await t.prisma.$executeRawUnsafe('TRUNCATE TABLE "messages", "api_keys", "users" CASCADE');
 }
 
-/** Creates a user, an API key and a message, as the API would. */
+/**
+ * Creates a user, an API key and a message, as the API would.
+ *
+ * @param prisma - The worker's Prisma client (PrismaService).
+ * @param overrides - Message fields to change from the defaults (Partial<Prisma.MessageUncheckedCreateInput>).
+ * @returns Promise<Message> - The created message.
+ */
 export async function createMessage(
   prisma: PrismaService,
   overrides: Partial<Prisma.MessageUncheckedCreateInput> = {},
@@ -84,7 +105,33 @@ export async function createMessage(
   });
 }
 
-/** Waits until a job has finished, one way or the other. */
+/**
+ * Waits until a queue has no jobs waiting or running. Scheduled future runs don't count.
+ *
+ * @param queue - The queue to watch (Queue).
+ * @param timeoutMs - How long to wait, in milliseconds (number, defaults to 10,000).
+ * @returns Promise<void> - Resolves once the queue is idle.
+ * @throws Error - When the queue is still busy after `timeoutMs`.
+ */
+export async function waitForIdle(queue: Queue, timeoutMs = 10_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const counts = await queue.getJobCounts('active', 'wait', 'prioritized');
+    if (counts['active'] === 0 && counts['wait'] === 0 && counts['prioritized'] === 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`Queue ${queue.name} did not become idle within ${timeoutMs}ms`);
+}
+
+/**
+ * Waits until a job has finished, one way or the other.
+ *
+ * @param queue - The queue the job is on (Queue).
+ * @param jobId - The job's ID (string).
+ * @param timeoutMs - How long to wait, in milliseconds (number, defaults to 10,000).
+ * @returns Promise<'completed' | 'failed'> - How the job finished.
+ * @throws Error - When the job hasn't finished after `timeoutMs`.
+ */
 export async function waitForJob(
   queue: Queue,
   jobId: string,
@@ -111,7 +158,14 @@ export interface MailpitMessage {
   Text: string;
 }
 
-/** Finds the email Mailpit received for a recipient, waiting briefly for it to arrive. */
+/**
+ * Finds the email Mailpit received for a recipient, waiting up to 5 seconds for it to arrive.
+ *
+ * @param to - The recipient's address (string).
+ * @returns Promise<{ message: MailpitMessage; headers: Record<string, string[]> }> - The
+ *   email and its headers, from Mailpit's API.
+ * @throws Error - When no email for the recipient arrives in time.
+ */
 export async function findInMailpit(
   to: string,
 ): Promise<{ message: MailpitMessage; headers: Record<string, string[]> }> {

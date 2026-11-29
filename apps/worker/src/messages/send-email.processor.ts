@@ -9,7 +9,13 @@ import { type DeliveryOutcome, MessageSender } from './message-sender.service.js
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Checks a job's payload. Anything malformed can never succeed, so it isn't retried. */
+/**
+ * Checks a job's payload. Anything malformed can never succeed, so it isn't retried.
+ *
+ * @param data - The job's data from Redis (unknown).
+ * @returns SendEmailJobData - The message ID to send.
+ * @throws UnrecoverableError - When the payload has no valid message ID.
+ */
 export function parseJobData(data: unknown): SendEmailJobData {
   if (
     typeof data === 'object' &&
@@ -37,20 +43,34 @@ export class SendEmailProcessor
     super();
   }
 
-  /** The worker is created with BullMQ's default concurrency; apply the configured one. */
+  /**
+   * Applies WORKER_CONCURRENCY. The worker is created with BullMQ's default concurrency.
+   *
+   * @returns void - The concurrency is set.
+   */
   onApplicationBootstrap(): void {
     this.worker.concurrency = this.config.get('WORKER_CONCURRENCY', { infer: true });
   }
 
   /**
-   * Runs in the last shutdown phase. By then @nestjs/bullmq has closed the
-   * worker (in onModuleDestroy), which waits for jobs in progress to finish.
+   * Logs that the worker stopped. Runs in the last shutdown phase: by then
+   * @nestjs/bullmq has closed the worker (in onModuleDestroy), which waits for
+   * jobs in progress to finish.
+   *
+   * @param signal - The signal that stopped the process, if any (string, optional).
+   * @returns void - The stop is logged.
    */
   onApplicationShutdown(signal?: string): void {
     this.logger.log(`Worker stopped${signal ? ` (${signal})` : ''}: jobs in progress finished`);
   }
 
-  /** The return value is stored on the completed job in Redis. */
+  /**
+   * Sends the email a job is for, and logs the outcome.
+   *
+   * @param job - The BullMQ job (Job<unknown>).
+   * @returns Promise<DeliveryOutcome> - What happened, stored on the completed job in Redis.
+   * @throws UnrecoverableError - When the job's name or payload is invalid.
+   */
   async process(job: Job<unknown>): Promise<DeliveryOutcome> {
     if (job.name !== SEND_EMAIL_JOB) {
       throw new UnrecoverableError(`Unknown job name: ${job.name}`);

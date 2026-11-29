@@ -5,9 +5,11 @@ import type { EnvironmentVariables } from './config/env.validation.js';
 import { WorkerModule } from './worker.module.js';
 
 /**
- * The worker has no HTTP server: it's a Nest application context whose
+ * Starts the worker. It has no API: it's a Nest application context whose
  * BullMQ worker pulls jobs from Redis until the process is stopped. On SIGTERM
  * it stops taking jobs and waits for the ones in progress to finish.
+ *
+ * @returns Promise<void> - Resolves once the worker has started.
  */
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.createApplicationContext(WorkerModule);

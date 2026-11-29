@@ -16,6 +16,13 @@ export const MAX_TEXT_LENGTH = 256 * 1024;
 /** RFC 5322's limit for one header line. */
 export const MAX_SUBJECT_LENGTH = 998;
 
+/**
+ * Trims a string field before it's validated. Other values pass through so
+ * validation can reject them.
+ *
+ * @param params - class-transformer's transform parameters; only `value` is used ({ value: unknown }).
+ * @returns unknown - The trimmed string, or the value unchanged.
+ */
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
 export class SendEmailDto {

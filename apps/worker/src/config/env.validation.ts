@@ -25,9 +25,28 @@ export enum EmailProviderName {
   Resend = 'resend',
 }
 
+/**
+ * Checks whether email is sent over SMTP, so the SMTP settings are validated.
+ *
+ * @param env - The variables being validated (EnvironmentVariables).
+ * @returns boolean - True when EMAIL_PROVIDER is `smtp`.
+ */
 const isSmtp = (env: EnvironmentVariables) => env.EMAIL_PROVIDER === EmailProviderName.Smtp;
+
+/**
+ * Checks whether email is sent through Resend, so RESEND_API_KEY is validated.
+ *
+ * @param env - The variables being validated (EnvironmentVariables).
+ * @returns boolean - True when EMAIL_PROVIDER is `resend`.
+ */
 const isResend = (env: EnvironmentVariables) => env.EMAIL_PROVIDER === EmailProviderName.Resend;
 
+/**
+ * Turns `true` and `false` from the environment into booleans.
+ *
+ * @param params - class-transformer's transform parameters; only `value` is used ({ value: unknown }).
+ * @returns unknown - The boolean, or the value unchanged so validation rejects it.
+ */
 function parseBoolean({ value }: { value: unknown }): unknown {
   if (value === 'true') return true;
   if (value === 'false') return false;
@@ -105,6 +124,14 @@ export class EnvironmentVariables {
   SMTP_PASSWORD?: string;
 }
 
+/**
+ * Validates the environment when the worker starts, so a misconfigured deploy
+ * fails fast instead of failing every email.
+ *
+ * @param config - The raw environment variables (Record<string, unknown>).
+ * @returns EnvironmentVariables - The validated variables, with defaults and types applied.
+ * @throws Error - Listing every invalid variable.
+ */
 export function validateEnv(config: Record<string, unknown>): EnvironmentVariables {
   const env = plainToInstance(EnvironmentVariables, config);
   const errors = validateSync(env, { skipMissingProperties: false });

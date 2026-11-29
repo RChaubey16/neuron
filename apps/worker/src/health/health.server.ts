@@ -19,6 +19,14 @@ export interface WorkerHealth {
 /** Each check gives up after this long, so a hung dependency can't hang the health check. */
 const CHECK_TIMEOUT_MS = 2_000;
 
+/**
+ * Waits for a check, but no longer than the check timeout.
+ *
+ * @param promise - The check to wait for (Promise<unknown>).
+ * @param what - What is being checked, used in the error message (string).
+ * @returns Promise<void> - Resolves when the check settles in time.
+ * @throws Error - When the check hasn't settled within the timeout, or fails.
+ */
 async function withTimeout(promise: Promise<unknown>, what: string): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<never>((_, reject) => {
@@ -52,6 +60,12 @@ export class HealthServer implements OnApplicationBootstrap, OnApplicationShutdo
     @InjectQueue(EMAIL_QUEUE) private readonly queue: Queue,
   ) {}
 
+  /**
+   * Starts the health check server on WORKER_HEALTH_PORT.
+   *
+   * @returns Promise<void> - Resolves once the server is listening.
+   * @throws Error - When the port can't be opened.
+   */
   async onApplicationBootstrap(): Promise<void> {
     const port = this.config.get('WORKER_HEALTH_PORT', { infer: true });
     const server = createServer((req, res) => {
@@ -83,6 +97,11 @@ export class HealthServer implements OnApplicationBootstrap, OnApplicationShutdo
     this.logger.log(`Health check listening on port ${port}`);
   }
 
+  /**
+   * Checks Postgres, Redis and the BullMQ worker.
+   *
+   * @returns Promise<WorkerHealth> - `ok` when all three are up, with each one's state.
+   */
   async check(): Promise<WorkerHealth> {
     const [database, redis] = await Promise.all([
       this.run('Database', () => this.prisma.$queryRaw`SELECT 1`),
@@ -97,6 +116,11 @@ export class HealthServer implements OnApplicationBootstrap, OnApplicationShutdo
     return { status: ok ? 'ok' : 'error', checks: { database, redis, worker } };
   }
 
+  /**
+   * Stops the health check server when the worker shuts down.
+   *
+   * @returns Promise<void> - Resolves once the server is closed.
+   */
   async onApplicationShutdown(): Promise<void> {
     if (!this.server) return;
     const server = this.server;
@@ -105,6 +129,12 @@ export class HealthServer implements OnApplicationBootstrap, OnApplicationShutdo
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 
+  /**
+   * Checks that the queue's Redis connection answers PING.
+   *
+   * @returns Promise<void> - Resolves when Redis answers PONG.
+   * @throws Error - When Redis can't be reached or gives another reply.
+   */
   private async pingRedis(): Promise<void> {
     const client = await this.queue.backend.client;
     // BullMQ's ioredis adapter calls the ioredis method of this name, so lowercase.
@@ -114,6 +144,13 @@ export class HealthServer implements OnApplicationBootstrap, OnApplicationShutdo
     }
   }
 
+  /**
+   * Runs one dependency check with a timeout, and logs it when it fails.
+   *
+   * @param name - The dependency's name, for the log (string).
+   * @param check - Resolves when the dependency answers (() => Promise<unknown>).
+   * @returns Promise<CheckStatus> - `up` when the check passed in time, `down` otherwise.
+   */
   private async run(name: string, check: () => Promise<unknown>): Promise<CheckStatus> {
     try {
       await withTimeout(check(), `${name} health check`);

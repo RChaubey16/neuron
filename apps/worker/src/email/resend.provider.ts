@@ -41,6 +41,14 @@ export class ResendProvider implements EmailProvider {
     this.client = new Resend(config.get('RESEND_API_KEY', { infer: true }));
   }
 
+  /**
+   * Sends the email through the Resend API, with the message ID as the
+   * idempotency key and a timeout.
+   *
+   * @param email - The email to send (OutgoingEmail).
+   * @returns Promise<DeliveryResult> - Resend's ID for the email.
+   * @throws ResendApiError - When Resend rejects the email, can't be reached or doesn't answer in time.
+   */
   async send(email: OutgoingEmail): Promise<DeliveryResult> {
     const signal = AbortSignal.timeout(this.timeoutMs);
     const { data, error } = await this.client.emails.send(

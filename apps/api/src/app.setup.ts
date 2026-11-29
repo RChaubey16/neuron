@@ -5,8 +5,12 @@ import cookieParser from 'cookie-parser';
 import type { EnvironmentVariables } from './config/env.validation.js';
 
 /**
- * App-wide setup shared by main.ts and the e2e tests, so tests run against
- * the same pipeline as production.
+ * Applies the app-wide setup shared by main.ts and the e2e tests, so tests run
+ * against the same pipeline as production: body size limit, cookies, CORS and
+ * request validation.
+ *
+ * @param app - The Nest application to configure, before it is started (NestExpressApplication).
+ * @returns NestExpressApplication - The same application, configured.
  */
 export function configureApp(app: NestExpressApplication): NestExpressApplication {
   const config = app.get<ConfigService<EnvironmentVariables, true>>(ConfigService);
