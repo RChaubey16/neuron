@@ -8,9 +8,15 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { EMAIL_QUEUE, SEND_EMAIL_JOB, type SendEmailJobData } from '@neuron/core';
+import {
+  EMAIL_QUEUE,
+  EMAIL_RETRY_BACKOFF,
+  EMAIL_SEND_ATTEMPTS,
+  SEND_EMAIL_JOB,
+  type SendEmailJobData,
+} from '@neuron/core';
 import type { ApiKey, Message } from '@neuron/db';
-import { MessageStatus, Prisma } from '@neuron/db';
+import { MessageEventType, MessageStatus, Prisma } from '@neuron/db';
 import { Queue } from 'bullmq';
 import { withTimeout } from '../common/with-timeout.js';
 import type { EnvironmentVariables } from '../config/env.validation.js';
@@ -54,6 +60,18 @@ export interface EmailStatusResponse {
   lastError: string | null;
   createdAt: Date;
   sentAt: Date | null;
+  /** The message's timeline, oldest first. */
+  events: EmailEventResponse[];
+}
+
+/** One step in a message's timeline. */
+export interface EmailEventResponse {
+  type: MessageEventType;
+  /** Which send attempt it's about, from 1. 0 for events before any attempt. */
+  attempt: number;
+  /** Why the attempt failed, for `attempt_failed` and `failed`. */
+  error: string | null;
+  createdAt: Date;
 }
 
 type KeyClaim =
@@ -133,12 +151,13 @@ export class EmailsService {
   }
 
   /**
-   * Finds a message the API key's user owns, and returns its delivery status.
+   * Finds a message the API key's user owns, and returns its delivery status
+   * and timeline.
    *
    * @param apiKey - The API key the request authenticated with (ApiKey).
    * @param id - The message ID (string).
    * @returns Promise<EmailStatusResponse> - The message's status, attempts,
-   *   provider ID, last error and timestamps, without the body.
+   *   provider ID, last error, timestamps and events, without the body.
    * @throws NotFoundException - When the message doesn't exist or belongs to another user.
    */
   async getStatus(apiKey: ApiKey, id: string): Promise<EmailStatusResponse> {
@@ -155,6 +174,11 @@ export class EmailsService {
         lastError: true,
         createdAt: true,
         sentAt: true,
+        events: {
+          select: { type: true, attempt: true, error: true, createdAt: true },
+          // IDs are UUIDv7, so they break ties between events in the same millisecond.
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        },
       },
     });
     if (!message) {
@@ -216,7 +240,8 @@ export class EmailsService {
   }
 
   /**
-   * Stores a new message with status `queued`, sent from EMAIL_FROM.
+   * Stores a new message with status `queued`, sent from EMAIL_FROM, and its
+   * `queued` event. Prisma writes both in one transaction.
    *
    * @param db - The Prisma client, or the transaction to write in (Prisma.TransactionClient).
    * @param apiKey - The API key sending the message (ApiKey).
@@ -238,13 +263,15 @@ export class EmailsService {
         html: input.html,
         text: input.text ?? null,
         status: MessageStatus.queued,
+        events: { create: { type: MessageEventType.queued, attempt: 0 } },
       },
     });
   }
 
   /**
    * Adds the message's send job to the queue, using the message ID as the job
-   * ID. If Redis doesn't accept it in time, the message is marked failed.
+   * ID, with the retry policy from packages/core. If Redis doesn't accept it in
+   * time, the message is marked failed.
    *
    * @param messageId - ID of the message to send (string).
    * @returns Promise<void> - Resolves once Redis has accepted the job.
@@ -254,7 +281,11 @@ export class EmailsService {
     try {
       await withTimeout(
         // jobId = message ID: BullMQ ignores a second job with the same ID.
-        this.queue.add(SEND_EMAIL_JOB, { messageId }, { jobId: messageId }),
+        this.queue.add(
+          SEND_EMAIL_JOB,
+          { messageId },
+          { jobId: messageId, attempts: EMAIL_SEND_ATTEMPTS, backoff: EMAIL_RETRY_BACKOFF },
+        ),
         this.enqueueTimeoutMs,
         'Adding the email job',
       );
@@ -268,8 +299,9 @@ export class EmailsService {
   }
 
   /**
-   * Marks the message failed, and releases its Idempotency-Key so the client's
-   * retry with the same key creates a new message instead of replaying this one.
+   * Marks the message failed with a `failed` event, and releases its
+   * Idempotency-Key so the client's retry with the same key creates a new
+   * message instead of replaying this one.
    * A failure here is logged, not thrown: the request fails with 503 either way.
    *
    * @param id - ID of the message that couldn't be queued (string).
@@ -277,13 +309,15 @@ export class EmailsService {
    * @returns Promise<void> - Resolves once the update has run or failed.
    */
   private async markUnqueued(id: string, error: unknown): Promise<void> {
+    const reason = `Could not be queued: ${String(error)}`;
     try {
       await this.prisma.$transaction([
         this.prisma.message.update({
           where: { id },
           data: {
             status: MessageStatus.failed,
-            lastError: `Could not be queued: ${String(error)}`,
+            lastError: reason,
+            events: { create: { type: MessageEventType.failed, attempt: 0, error: reason } },
           },
         }),
         this.prisma.idempotencyKey.deleteMany({ where: { messageId: id } }),

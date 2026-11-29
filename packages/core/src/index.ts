@@ -6,8 +6,12 @@ export {
   isTerminalMessageStatus,
 } from './message-status.js';
 export type { MessageStatus } from './message-status.js';
+export { MESSAGE_EVENT_TYPES } from './message-event.js';
+export type { MessageEventType } from './message-event.js';
 export {
   EMAIL_QUEUE,
+  EMAIL_RETRY_BACKOFF,
+  EMAIL_SEND_ATTEMPTS,
   MAINTENANCE_QUEUE,
   PURGE_IDEMPOTENCY_KEYS_JOB,
   SEND_EMAIL_JOB,

@@ -1,5 +1,5 @@
 import { SEND_EMAIL_JOB } from '@neuron/core';
-import { MessageStatus } from '@neuron/db';
+import { MessageEventType, MessageStatus } from '@neuron/db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createMessage,
@@ -60,8 +60,11 @@ describe('Worker (e2e: Redis, Postgres, SMTP to Mailpit)', () => {
     const job = await t.queue.getJob(message.id);
     expect(job?.returnvalue).toEqual({
       result: 'sent',
+      attempt: 1,
       providerMessageId: stored.providerMessageId,
     });
+    const events = await t.prisma.messageEvent.findMany({ where: { messageId: message.id } });
+    expect(events.map((e) => [e.type, e.attempt])).toEqual([[MessageEventType.sent, 1]]);
   });
 
   it('completes the job without sending when the message was already marked failed', async () => {

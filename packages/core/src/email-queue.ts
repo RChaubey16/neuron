@@ -17,6 +17,23 @@ export interface SendEmailJobData {
   messageId: string;
 }
 
+/**
+ * How many times the worker tries to send an email before giving up, counting
+ * the first try. A permanent error (e.g. an invalid address) stops it sooner.
+ */
+export const EMAIL_SEND_ATTEMPTS = 5;
+
+/**
+ * Wait between attempts: 1 minute, then 2, 4 and 8, so the last attempt is
+ * about 15 minutes after the first. Up to 20% jitter spreads out retries of
+ * emails that failed together, e.g. during a provider outage.
+ */
+export const EMAIL_RETRY_BACKOFF = {
+  type: 'exponential',
+  delay: 60_000,
+  jitter: 0.2,
+} as const;
+
 /** BullMQ queue for the worker's scheduled housekeeping jobs. */
 export const MAINTENANCE_QUEUE = 'maintenance';
 

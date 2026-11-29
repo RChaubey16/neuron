@@ -73,7 +73,16 @@ curl -X POST http://localhost:4000/v1/emails \
 
 The response is `202 Accepted` with `{"id": "...", "status": "queued"}`: the email is stored and queued, and the worker sends it. Locally it lands in Mailpit (http://localhost:8025, or your `MAILPIT_UI_PORT`).
 
-A message moves from `queued` to `sending` to `sent`, or to `failed` with the reason in `lastError`. Retries arrive in step 7; until then a failed send isn't retried.
+A message moves from `queued` to `sending` to `sent`, or to `failed` with the reason in `lastError`.
+
+### Retries
+
+The worker makes up to 5 attempts per email, waiting about 1, 2, 4 and then 8 minutes between them (with up to 20% jitter), so the last attempt is about 15 minutes after the first. Between attempts the message stays `sending` and `lastError` holds the latest error. It becomes `failed` when the attempts run out, or straight away for a permanent error:
+
+- **SMTP:** a 5xx reply (e.g. `550 No such user`). 4xx replies, connection errors, timeouts and failed logins are retried.
+- **Resend:** 400, 404, 405 and 422 (the request itself is invalid), and 409 `invalid_idempotent_request`. Network errors, timeouts, 401, 403, 429, other 409s and 5xx are retried.
+
+A failed message's job stays in BullMQ's failed set for 7 days; the message stays `failed` in Postgres. Every attempt is recorded as one event, so a message's timeline shows each retry (see below). The policy is in `packages/core` (`EMAIL_SEND_ATTEMPTS`, `EMAIL_RETRY_BACKOFF`).
 
 | Field     | Rules                                      |
 | --------- | ------------------------------------------ |
@@ -107,7 +116,16 @@ curl -X POST http://localhost:4000/v1/emails \
 curl http://localhost:4000/v1/emails/<id> -H "Authorization: Bearer nrn_..."
 ```
 
-Returns `id`, `status`, `from`, `to`, `subject`, `attempts`, `providerMessageId`, `lastError`, `createdAt` and `sentAt` (not the body). Any of the user's API keys can read the user's messages. Another user's message, or an unknown ID, is `404`; an ID that isn't a UUID is `400`.
+Returns `id`, `status`, `from`, `to`, `subject`, `attempts`, `providerMessageId`, `lastError`, `createdAt`, `sentAt` (not the body) and `events`, the message's timeline, oldest first. Each event has a `type`, the `attempt` it's about (0 before any attempt), an `error` for failures, and `createdAt`:
+
+| Type             | When                                                                               |
+| ---------------- | ---------------------------------------------------------------------------------- |
+| `queued`         | The API accepted the message                                                       |
+| `attempt_failed` | An attempt failed and will be retried                                              |
+| `sent`           | The provider accepted the email                                                    |
+| `failed`         | The message won't be sent: attempts ran out, a permanent error, or queueing failed |
+
+Messages accepted before step 7 have no events. Any of the user's API keys can read the user's messages. Another user's message, or an unknown ID, is `404`; an ID that isn't a UUID is `400`.
 
 ## Deploying
 

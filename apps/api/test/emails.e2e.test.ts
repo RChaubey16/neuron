@@ -1,5 +1,11 @@
-import { MESSAGE_STATUSES, SEND_EMAIL_JOB } from '@neuron/core';
-import { MessageStatus, type User } from '@neuron/db';
+import {
+  EMAIL_RETRY_BACKOFF,
+  EMAIL_SEND_ATTEMPTS,
+  MESSAGE_EVENT_TYPES,
+  MESSAGE_STATUSES,
+  SEND_EMAIL_JOB,
+} from '@neuron/core';
+import { MessageEventType, MessageStatus, type User } from '@neuron/db';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateApiKey } from '../src/api-keys/api-key.js';
@@ -101,6 +107,23 @@ describe('POST /v1/emails (e2e)', () => {
       expect(job?.name).toBe(SEND_EMAIL_JOB);
       expect(job?.data).toEqual({ messageId: id });
       expect(await t.emailQueue.count()).toBe(1);
+    });
+
+    it('queues the job with the retry policy from packages/core', async () => {
+      const { id } = (await send(validEmail).expect(202)).body as { id: string };
+
+      const job = await t.emailQueue.getJob(id);
+      expect(job?.opts.attempts).toBe(EMAIL_SEND_ATTEMPTS);
+      expect(job?.opts.backoff).toEqual(EMAIL_RETRY_BACKOFF);
+    });
+
+    it('records a queued event for the message', async () => {
+      const { id } = (await send(validEmail).expect(202)).body as { id: string };
+
+      const events = await t.prisma.messageEvent.findMany({ where: { messageId: id } });
+      expect(events).toEqual([
+        expect.objectContaining({ type: MessageEventType.queued, attempt: 0, error: null }),
+      ]);
     });
 
     it('stores text as null when it is not sent', async () => {
@@ -206,6 +229,14 @@ describe('POST /v1/emails (e2e)', () => {
       const message = await t.prisma.message.findFirstOrThrow();
       expect(message.status).toBe(MessageStatus.failed);
       expect(message.lastError).toMatch(/Could not be queued: Error: Connection is closed\./);
+      const events = await t.prisma.messageEvent.findMany({
+        where: { messageId: message.id },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      });
+      expect(events.map((e) => [e.type, e.attempt, e.error])).toEqual([
+        [MessageEventType.queued, 0, null],
+        [MessageEventType.failed, 0, message.lastError],
+      ]);
     });
 
     it('returns 503 instead of hanging if Redis does not answer', async () => {
@@ -231,5 +262,11 @@ describe('POST /v1/emails (e2e)', () => {
 describe('message statuses', () => {
   it('match between packages/core and the database enum', () => {
     expect(Object.values(MessageStatus).sort()).toEqual([...MESSAGE_STATUSES].sort());
+  });
+});
+
+describe('message event types', () => {
+  it('match between packages/core and the database enum', () => {
+    expect(Object.values(MessageEventType).sort()).toEqual([...MESSAGE_EVENT_TYPES].sort());
   });
 });

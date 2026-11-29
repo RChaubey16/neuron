@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import type { ConfigService } from '@nestjs/config';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EnvironmentVariables } from '../config/env.validation.js';
-import { ResendApiError, ResendProvider } from './resend.provider.js';
+import { isPermanentResendError, ResendApiError, ResendProvider } from './resend.provider.js';
 
 const API_KEY = 're_test_123456789';
 
@@ -123,6 +123,7 @@ describe('ResendProvider', () => {
     expect(error).toMatchObject({
       statusCode: 422,
       code: 'validation_error',
+      permanent: true,
       message:
         'Resend rejected the email (422 validation_error): The `to` field must be a valid email address.',
     });
@@ -134,6 +135,7 @@ describe('ResendProvider', () => {
     await expect(new ResendProvider(config()).send(email)).rejects.toMatchObject({
       statusCode: 502,
       code: 'application_error',
+      permanent: false,
     });
   });
 
@@ -145,6 +147,7 @@ describe('ResendProvider', () => {
     await expect(new ResendProvider(config()).send(email)).rejects.toMatchObject({
       statusCode: null,
       message: expect.stringMatching(/^Could not reach Resend/) as unknown,
+      permanent: false,
     });
   });
 
@@ -154,6 +157,34 @@ describe('ResendProvider', () => {
     await expect(new FastTimeoutResendProvider(config()).send(email)).rejects.toMatchObject({
       code: 'timeout',
       message: 'Resend did not answer within 200ms',
+      permanent: false,
     });
+  });
+});
+
+describe('isPermanentResendError', () => {
+  it.each([
+    [400, 'validation_error'],
+    [404, 'not_found'],
+    [405, 'method_not_allowed'],
+    [409, 'invalid_idempotent_request'],
+    [422, 'missing_required_field'],
+  ])('treats %i %s as permanent: the request itself is wrong', (status, code) => {
+    expect(isPermanentResendError(status, code)).toBe(true);
+  });
+
+  it.each([
+    [null, 'application_error'],
+    [null, 'timeout'],
+    [401, 'missing_api_key'],
+    [403, 'validation_error'],
+    [409, 'concurrent_idempotent_requests'],
+    [409, 'resource_locked'],
+    [429, 'rate_limit_exceeded'],
+    [429, 'daily_quota_exceeded'],
+    [500, 'application_error'],
+    [503, 'service_unavailable'],
+  ])('retries %s %s', (status, code) => {
+    expect(isPermanentResendError(status, code)).toBe(false);
   });
 });
