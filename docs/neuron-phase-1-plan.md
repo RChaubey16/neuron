@@ -1,5 +1,7 @@
 # Neuron: Phase 1 Plan
 
+> **Status:** phase 1 is complete (2026-11-30). All 11 steps are merged and running in production. This plan is kept as it was written; where the build differs from it, the change and the reason are in the decisions table in [`PROGRESS.md`](../PROGRESS.md), and what's still open is under its "Carried forward".
+
 Neuron is a notification system. Phase 1 covers email; SMS comes in phase 2.
 
 ## Why this project
