@@ -3,6 +3,7 @@ import { withTimeout } from '../common/with-timeout.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RedisHealthService } from '../queues/redis-health.service.js';
 import { SkipIpRateLimit } from '../rate-limit/ip-rate-limit.guard.js';
+import { toError } from '../common/logging.js';
 
 type CheckStatus = 'up' | 'down';
 
@@ -58,7 +59,7 @@ export class HealthController {
       await withTimeout(check(), CHECK_TIMEOUT_MS, `${name} health check`);
       return 'up';
     } catch (error) {
-      this.logger.error(`${name} health check failed: ${String(error)}`);
+      this.logger.error(`${name} health check failed`, toError(error));
       return 'down';
     }
   }

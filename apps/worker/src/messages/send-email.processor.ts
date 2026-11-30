@@ -4,6 +4,7 @@ import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EMAIL_QUEUE, SEND_EMAIL_JOB, type SendEmailJobData } from '@neuron/core';
 import { type Job, UnrecoverableError } from 'bullmq';
+import { toError } from '../common/logging.js';
 import type { EnvironmentVariables } from '../config/env.validation.js';
 import { type DeliveryOutcome, MessageSender } from './message-sender.service.js';
 
@@ -82,6 +83,9 @@ export class SendEmailProcessor
    * A failed attempt is thrown back to BullMQ: a plain Error when it should
    * retry (after the job's backoff), an UnrecoverableError when the message
    * failed for good, which moves the job to BullMQ's failed (dead-letter) set.
+   * Failures are logged with the provider's error, so its stack is kept, and
+   * an unexpected error (e.g. the database is down) is logged before it's
+   * thrown back for BullMQ to retry.
    *
    * @param job - The BullMQ job (Job<unknown>).
    * @returns Promise<DeliveryOutcome> - `sent` or `skipped`, stored on the completed job in Redis.
@@ -95,7 +99,17 @@ export class SendEmailProcessor
     }
     const { messageId } = parseJobData(job.data);
 
-    const outcome = await this.sender.deliver(messageId, { lastAttempt: isLastAttempt(job) });
+    let outcome: DeliveryOutcome;
+    try {
+      outcome = await this.sender.deliver(messageId, { lastAttempt: isLastAttempt(job) });
+    } catch (error) {
+      // Not a delivery failure (those come back as outcomes) but something
+      // unexpected, such as the database going away mid-attempt. BullMQ
+      // retries the job; the log keeps the stack.
+      this.logger.error(`Could not process the job for message ${messageId}`, toError(error));
+      throw error;
+    }
+
     switch (outcome.result) {
       case 'sent':
         this.logger.log(
@@ -106,12 +120,14 @@ export class SendEmailProcessor
       case 'retrying':
         this.logger.warn(
           `Attempt ${outcome.attempt} for message ${messageId} failed, will retry: ${outcome.error}`,
+          outcome.cause,
         );
-        throw new Error(outcome.error);
+        throw new Error(outcome.error, { cause: outcome.cause });
       case 'failed':
         this.logger.error(
           `Message ${messageId} failed on attempt ${outcome.attempt}` +
             `${outcome.permanent ? ' (permanent error)' : ', no attempts left'}: ${outcome.error}`,
+          outcome.cause,
         );
         throw new UnrecoverableError(outcome.error);
       case 'skipped':

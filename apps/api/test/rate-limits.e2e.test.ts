@@ -339,8 +339,9 @@ describe('Rate limits (e2e, real Redis)', () => {
 
       await send().expect(503);
 
-      expect(log.mock.calls.some(([message]) => /give an email back/.test(String(message)))).toBe(
-        true,
+      expect(log).toHaveBeenCalledWith(
+        'Could not give an email back to the daily limit',
+        expect.objectContaining({ message: 'Connection is closed.' }),
       );
     });
   });

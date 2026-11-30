@@ -112,11 +112,17 @@ describe('MessageSender (e2e, real database, fake provider)', () => {
   describe('a failed attempt that can be retried', () => {
     it('keeps the message sending, with the error, and says to retry', async () => {
       const message = await createMessage(t.prisma);
-      provider.send.mockRejectedValueOnce(new Error('connection reset'));
+      const thrown = new Error('connection reset');
+      provider.send.mockRejectedValueOnce(thrown);
 
       const outcome = await sender.deliver(message.id, NOT_LAST);
 
-      expect(outcome).toEqual({ result: 'retrying', attempt: 1, error: 'Error: connection reset' });
+      expect(outcome).toEqual({
+        result: 'retrying',
+        attempt: 1,
+        error: 'Error: connection reset',
+        cause: thrown,
+      });
       const stored = await t.prisma.message.findUniqueOrThrow({ where: { id: message.id } });
       expect(stored.status).toBe(MessageStatus.sending);
       expect(stored.attempts).toBe(1);
@@ -163,7 +169,8 @@ describe('MessageSender (e2e, real database, fake provider)', () => {
   describe('a failed attempt that ends the message', () => {
     it('marks the message failed on the last attempt', async () => {
       const message = await createMessage(t.prisma, { status: MessageStatus.sending, attempts: 4 });
-      provider.send.mockRejectedValueOnce(new Error('timeout'));
+      const thrown = new Error('timeout');
+      provider.send.mockRejectedValueOnce(thrown);
 
       const outcome = await sender.deliver(message.id, LAST);
 
@@ -172,6 +179,7 @@ describe('MessageSender (e2e, real database, fake provider)', () => {
         attempt: 5,
         error: 'Error: timeout',
         permanent: false,
+        cause: thrown,
       });
       const stored = await t.prisma.message.findUniqueOrThrow({ where: { id: message.id } });
       expect(stored.status).toBe(MessageStatus.failed);
@@ -183,7 +191,8 @@ describe('MessageSender (e2e, real database, fake provider)', () => {
 
     it('marks the message failed at once for a permanent error, even with attempts left', async () => {
       const message = await createMessage(t.prisma);
-      provider.send.mockRejectedValueOnce(new DeliveryError('550 No such user', true));
+      const thrown = new DeliveryError('550 No such user', true);
+      provider.send.mockRejectedValueOnce(thrown);
 
       const outcome = await sender.deliver(message.id, NOT_LAST);
 
@@ -192,6 +201,7 @@ describe('MessageSender (e2e, real database, fake provider)', () => {
         attempt: 1,
         error: 'DeliveryError: 550 No such user',
         permanent: true,
+        cause: thrown,
       });
       const stored = await t.prisma.message.findUniqueOrThrow({ where: { id: message.id } });
       expect(stored.status).toBe(MessageStatus.failed);

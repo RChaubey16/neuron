@@ -4,6 +4,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Redis } from 'ioredis';
 import type { EnvironmentVariables } from '../config/env.validation.js';
+import { toError } from '../common/logging.js';
 
 /** Injection token for the Redis connection the limits are counted in. */
 export const RATE_LIMIT_REDIS = Symbol('RATE_LIMIT_REDIS');
@@ -197,7 +198,7 @@ export class RateLimitService implements OnModuleDestroy {
         resetSeconds + DAY_SECONDS,
       );
     } catch (error) {
-      this.logger.error(`Could not check the daily email limit, allowing: ${String(error)}`);
+      this.logger.error('Could not check the daily email limit, allowing', toError(error));
       return { result: null, release: () => Promise.resolve() };
     }
 
@@ -216,7 +217,7 @@ export class RateLimitService implements OnModuleDestroy {
         try {
           await this.redis.eval(DAILY_RELEASE_SCRIPT, 1, key);
         } catch (error) {
-          this.logger.error(`Could not give an email back to the daily limit: ${String(error)}`);
+          this.logger.error('Could not give an email back to the daily limit', toError(error));
         }
       },
     };
@@ -257,7 +258,7 @@ export class RateLimitService implements OnModuleDestroy {
         randomUUID(),
       );
     } catch (error) {
-      this.logger.error(`Could not check the rate limit for ${name}, allowing: ${String(error)}`);
+      this.logger.error(`Could not check the rate limit for ${name}, allowing`, toError(error));
       return null;
     }
 

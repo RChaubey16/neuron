@@ -126,6 +126,15 @@ docker ps -a --filter name=<app-uuid> --format 'table {{.Names}}\t{{.Status}}'
 docker logs --tail 60 <container-name>
 ```
 
+In production (`NODE_ENV=production`) the API and worker log one JSON object per line, with `level`, `timestamp` (milliseconds since the epoch), `context` and `message`. An error log also has an `error` field with the error's `name`, `message`, `stack`, any `code` and its `cause`. A few lines aren't JSON: `prisma migrate deploy`'s output before the API starts, for one. To read the logs or pick out the errors, with `jq`:
+
+```sh
+docker logs --tail 200 <container-name> 2>&1 | jq -R 'fromjson? // .'
+docker logs --tail 200 <container-name> 2>&1 | jq -R 'fromjson? | select(.level == "error")'
+```
+
+Locally the logs are Nest's coloured text, with the stack printed under the message.
+
 - **The API keeps restarting with `P1001: Can't reach database server`:** the containers aren't on the databases' network. Check with `docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}' <container>` that `api` and `worker` are on the same network as the Postgres container.
 - **The API exits with `Invalid environment variables`:** the log names each variable to fix.
 - **`curl` reports `SSL certificate problem`, and the certificate is `TRAEFIK DEFAULT CERT`:** the proxy has no healthy container for that domain yet, so it hasn't requested a certificate. Fix the container first; the certificate follows within a minute.
