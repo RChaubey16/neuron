@@ -1,15 +1,16 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { EMAIL_QUEUE, MAINTENANCE_QUEUE } from '@neuron/core';
 import { type EnvironmentVariables, validateEnv } from './config/env.validation.js';
-import { EmailModule } from './email/email.module.js';
-import { HealthServer } from './health/health.server.js';
-import { MaintenanceProcessor } from './maintenance/maintenance.processor.js';
-import { MessageSender } from './messages/message-sender.service.js';
-import { SendEmailProcessor } from './messages/send-email.processor.js';
-import { PrismaModule } from './prisma/prisma.service.js';
+import { HealthModule } from './health/health.module.js';
+import { MaintenanceModule } from './maintenance/maintenance.module.js';
+import { MessagesModule } from './messages/messages.module.js';
+import { PrismaModule } from './prisma/prisma.module.js';
 
+/**
+ * The worker's root module: configuration, the database and the Redis
+ * connection, shared by the feature modules that do the work.
+ */
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -33,9 +34,9 @@ import { PrismaModule } from './prisma/prisma.service.js';
         };
       },
     }),
-    BullModule.registerQueue({ name: EMAIL_QUEUE }, { name: MAINTENANCE_QUEUE }),
-    EmailModule,
+    MessagesModule,
+    MaintenanceModule,
+    HealthModule,
   ],
-  providers: [MessageSender, SendEmailProcessor, MaintenanceProcessor, HealthServer],
 })
 export class WorkerModule {}
