@@ -7,6 +7,7 @@ vi.mock('next/navigation', () => ({ usePathname: () => pathname }));
 const { EmailPreview } = await import('./email-preview');
 const { Logo } = await import('./logo');
 const { NavLink } = await import('./nav-link');
+const { ListSkeleton, PageSkeleton } = await import('./page-skeleton');
 const { StatusBadge } = await import('./status-badge');
 
 afterEach(cleanup);
@@ -73,5 +74,27 @@ describe('NavLink', () => {
     render(<NavLink href="/messages">Messages</NavLink>);
 
     expect(screen.getByRole('link', { name: 'Messages' }).getAttribute('aria-current')).toBeNull();
+  });
+});
+
+describe('PageSkeleton and ListSkeleton', () => {
+  it('tell screen readers the page is loading, and hide the placeholders from them', () => {
+    const { container } = render(<PageSkeleton />);
+
+    expect(screen.getByRole('status').textContent).toBe('Loading…');
+    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
+    const placeholders = container.querySelectorAll('.skeleton');
+    expect(placeholders.length).toBeGreaterThan(1);
+    for (const placeholder of placeholders) {
+      expect(placeholder.closest('[aria-hidden="true"]')).not.toBeNull();
+    }
+  });
+
+  it('shows only the list placeholder inside a page that is already on screen', () => {
+    const { container } = render(<ListSkeleton />);
+
+    expect(screen.getByRole('status')).toBeTruthy();
+    expect(container.querySelector('.skeleton-heading')).toBeNull();
+    expect(container.querySelectorAll('.skeleton-line')).toHaveLength(5);
   });
 });

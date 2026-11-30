@@ -877,3 +877,37 @@ code {
     gap: 0;
   }
 }
+
+/* Placeholders shown by components/page-skeleton.tsx while a page's data loads. */
+.skeleton {
+  display: block;
+  border-radius: 4px;
+  background: var(--code-background);
+  animation: skeleton-pulse 1.4s ease-in-out infinite;
+}
+
+.skeleton-heading {
+  width: 12rem;
+  height: 1.75rem;
+}
+
+.skeleton-line {
+  height: 1rem;
+  margin: 0.4rem 0 1.1rem;
+}
+
+.skeleton-line:nth-child(even) {
+  width: 70%;
+}
+
+@keyframes skeleton-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}
