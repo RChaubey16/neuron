@@ -1,3 +1,5 @@
+<img src="apps/web/app/icon.svg" width="56" height="56" alt="Neuron logo">
+
 # Neuron
 
 A notification system: an email API with a queue-backed worker and a dashboard. SMS comes in phase 2.

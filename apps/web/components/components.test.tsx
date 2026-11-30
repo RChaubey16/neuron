@@ -5,6 +5,7 @@ let pathname = '/messages';
 vi.mock('next/navigation', () => ({ usePathname: () => pathname }));
 
 const { EmailPreview } = await import('./email-preview');
+const { Logo } = await import('./logo');
 const { NavLink } = await import('./nav-link');
 const { StatusBadge } = await import('./status-badge');
 
@@ -18,6 +19,23 @@ describe('EmailPreview', () => {
     expect(frame.tagName).toBe('IFRAME');
     expect(frame.getAttribute('sandbox')).toBe('');
     expect(frame.getAttribute('srcdoc')).toContain('<p>Hi</p>');
+  });
+});
+
+describe('Logo', () => {
+  it('is hidden from screen readers, since the name is always written next to it', () => {
+    const { container } = render(<Logo />);
+
+    const svg = container.querySelector('svg');
+    expect(svg?.getAttribute('aria-hidden')).toBe('true');
+    expect(svg?.getAttribute('width')).toBe('24');
+  });
+
+  it('draws the path in the text colour, so it follows light and dark mode', () => {
+    const { container } = render(<Logo size={48} />);
+
+    expect(container.querySelector('path')?.getAttribute('stroke')).toBe('currentColor');
+    expect(container.querySelector('svg')?.getAttribute('width')).toBe('48');
   });
 });
 

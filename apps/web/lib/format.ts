@@ -1,11 +1,20 @@
 import type { MessageEventType, MessageStatus } from '@neuron/core';
 
 /**
- * Writes a timestamp as a short, readable date and time in UTC, so it reads
- * the same on the server and in the browser.
+ * The time zone the dashboard shows times in, and its label. Fixed to India
+ * Standard Time for now. Pages render on the server, which doesn't know the
+ * viewer's zone; showing each viewer their own is a later change (see
+ * PROGRESS.md).
+ */
+export const DISPLAY_TIME_ZONE = 'Asia/Kolkata';
+export const DISPLAY_TIME_ZONE_LABEL = 'IST';
+
+/**
+ * Writes a timestamp as a short, readable date and time in DISPLAY_TIME_ZONE,
+ * the same whether it's rendered on the server or in the browser.
  *
  * @param iso - An ISO 8601 timestamp, or null (string | null).
- * @returns string - e.g. `29 Nov 2026, 11:57 UTC`, or `—` for null.
+ * @returns string - e.g. `29 Nov 2026, 17:27 IST`, or `—` for null.
  */
 export function formatDateTime(iso: string | null): string {
   if (!iso) return '—';
@@ -15,14 +24,14 @@ export function formatDateTime(iso: string | null): string {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
-    timeZone: 'UTC',
+    timeZone: DISPLAY_TIME_ZONE,
   });
   const time = date.toLocaleTimeString('en-GB', {
     hour: '2-digit',
     minute: '2-digit',
-    timeZone: 'UTC',
+    timeZone: DISPLAY_TIME_ZONE,
   });
-  return `${day}, ${time} UTC`;
+  return `${day}, ${time} ${DISPLAY_TIME_ZONE_LABEL}`;
 }
 
 /** How each status is shown. */

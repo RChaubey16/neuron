@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { Logo } from '@/components/logo';
 import { getConfig } from '@/lib/config';
 import { signInErrorMessage } from '@/lib/format';
 
@@ -16,6 +17,7 @@ export default async function SignInPage({
   return (
     <main className="sign-in">
       <div className="card sign-in-card">
+        <Logo size={48} />
         <h1>Neuron</h1>
         <p className="muted">
           Sign in to manage API keys, preview templates and follow your emails.
