@@ -11,6 +11,8 @@
   --accent-foreground: #ffffff;
   --link: #2f54d6;
   --code-background: #f1f1f3;
+  /* The logo's dot: a notification arriving. Used only there. */
+  --signal: #e5484d;
   --danger: #b42318;
   --danger-background: #fef3f2;
   --danger-border: #fecdca;
@@ -37,6 +39,7 @@
     --accent-foreground: #16171b;
     --link: #8ea6ff;
     --code-background: #212228;
+    --signal: #ef5f63;
     --danger: #fda29b;
     --danger-background: #2b1614;
     --danger-border: #55241f;
@@ -139,8 +142,16 @@ code {
 }
 
 .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
   font-weight: 700;
   font-size: 1.05rem;
+}
+
+.logo {
+  flex: none;
+  display: block;
 }
 
 .nav {
@@ -646,6 +657,10 @@ code {
   max-width: 24rem;
   text-align: center;
   padding: 2rem;
+}
+
+.sign-in-card .logo {
+  margin: 0 auto 0.75rem;
 }
 
 .sign-in-card h1 {
