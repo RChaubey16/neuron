@@ -16,8 +16,66 @@ Running in production at https://api.neuron.ruturaj.xyz (API) and https://neuron
 | `packages/db`        | Prisma schema, migrations and client, shared by the API and worker |
 | `packages/templates` | Email templates (React Email), used by the API and dashboard       |
 | `apps/worker`        | Queue worker (NestJS): sends queued emails and records the result  |
+| `tests/e2e`          | End-to-end tests: the built API and worker, driven over HTTP       |
 
 pnpm workspaces link the packages; Turborepo runs tasks across them in dependency order.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  client["Your app<br/>(API key)"] -- "POST /v1/emails<br/>GET /v1/emails/:id" --> api
+  browser["Browser"] -- "pages" --> web["Dashboard<br/>Next.js"]
+  browser -. "Google sign-in" .-> api
+  web -- "session cookie,<br/>server to server" --> api["API<br/>NestJS"]
+  api -- "messages, events, keys,<br/>idempotency keys" --> pg[("Postgres")]
+  api -- "send jobs,<br/>rate-limit counters" --> redis[("Redis")]
+  redis -- "jobs (BullMQ)" --> worker["Worker<br/>NestJS"]
+  worker -- "status and events" --> pg
+  worker -- "Resend API in production,<br/>SMTP (Mailpit) locally" --> provider["Email provider"]
+  provider --> inbox["Recipient's inbox"]
+```
+
+- **API (`apps/api`):** authenticates API keys and dashboard sessions, checks and stores each email (rendering it first when it uses a template), and queues a job for it. It answers `202` as soon as the email is stored and queued, without waiting for it to send. It also applies the rate limits, and runs the Google sign-in.
+- **Postgres** is the source of truth: users, API keys (only their hashes), messages with their status, each message's timeline of events, and `Idempotency-Key` records.
+- **Redis** holds the BullMQ queues and the rate-limit counters. A job carries only a message ID; the worker loads everything else from Postgres.
+- **Worker (`apps/worker`):** takes jobs from the queue, claims the message, sends it through the configured provider, and records the outcome. A failed attempt is retried with backoff unless the error is permanent. An hourly maintenance job deletes expired `Idempotency-Key` records.
+- **Dashboard (`apps/web`):** its server calls the API with your session, so the browser only talks to the dashboard, apart from signing in.
+- **Shared packages:** the types, queue contract and template variables (`packages/core`), the database (`packages/db`) and the templates (`packages/templates`) are shared, so the apps can't disagree about them.
+
+### An email's life
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant C as Your app
+  participant A as API
+  participant P as Postgres
+  participant R as Redis
+  participant W as Worker
+  participant E as Email provider
+
+  C->>A: POST /v1/emails (API key, optional Idempotency-Key)
+  A->>A: check the key, rate limits and body, and render the template
+  A->>P: store the message (queued) and its "queued" event
+  A->>R: add a send job (5 attempts, exponential backoff)
+  A-->>C: 202 {id, status: "queued"}
+  R->>W: the job
+  W->>P: claim the message (sending, attempt + 1)
+  W->>E: send
+  alt accepted
+    W->>P: status sent, "sent" event
+  else temporary error, attempts left
+    W->>P: stays sending, "attempt_failed" event
+    W->>R: retry after 1, 2, 4, then 8 minutes
+  else permanent error, or no attempts left
+    W->>P: status failed, "failed" event
+  end
+  C->>A: GET /v1/emails/:id
+  A-->>C: status, attempts and timeline
+```
+
+The message is stored before its job is queued, so a job never points at a message that doesn't exist. If Redis can't take the job, the API marks the message `failed` and answers `503`, and a retry is safe. Delivery is at least once: if a worker stops after the provider accepted an email but before recording it, the job runs again. Resend's idempotency key (the message ID) stops a second send; with SMTP the email could go out twice.
 
 ## Local setup
 
@@ -183,6 +241,23 @@ Over a limit, the API answers `429 Too Many Requests` with `Retry-After` (second
 
 Each limit is set by an environment variable (`RATE_LIMIT_API_KEY_PER_MINUTE`, `RATE_LIMIT_EMAILS_PER_DAY`, `RATE_LIMIT_IP_PER_MINUTE`, `RATE_LIMIT_FAILED_AUTH_PER_MINUTE`); see `.env.example`. Behind a proxy, set `TRUST_PROXY_HOPS` so the per-IP limits see the client's IP, not the proxy's.
 
+## Tests
+
+Every package has its own tests, written with each feature, and one end-to-end suite covers the whole system. `pnpm check` runs all of them, and CI runs `pnpm check` on every pull request, against the same Postgres, Redis and Mailpit as `pnpm infra:up`.
+
+| Package              | What the tests cover                                                                                                                                                                                                       |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/api`           | Every route through the real HTTP pipeline, against a real Postgres and Redis: sign-in, API keys, sending, templates, idempotency, rate limits, the message log, CSRF                                                      |
+| `apps/worker`        | Sending through the real queue to Mailpit and to fake providers: retries, backoff, permanent errors, events, the cleanup job, shutdown and health                                                                          |
+| `packages/core`      | Template variable checks and message status rules                                                                                                                                                                          |
+| `packages/templates` | Rendering every template: subjects, optional parts, escaping                                                                                                                                                               |
+| `apps/web`           | The dashboard's API client, settings, formatting and components                                                                                                                                                            |
+| `tests/e2e`          | The built API and worker as separate processes, sharing a database and queue, delivering over real SMTP to a fake server: sending, templates, a bounced email, idempotency, rate-limit headers, and the dashboard's routes |
+
+The end-to-end suite needs a build first (`pnpm build`; `pnpm check` builds it). It uses its own database (`neuron_e2e_test`), Redis database (3) and free ports, so it runs alongside the other suites.
+
+`pnpm test:coverage` reports test coverage for each package (in `coverage/`).
+
 ## Deploying
 
 Production runs on a VPS with Coolify: one Docker image per app (`apps/*/Dockerfile`, built from the repo root with `turbo prune`), described in [`docker-compose.prod.yml`](docker-compose.prod.yml), with Coolify-managed Postgres and Redis and Resend sending the email. The step-by-step setup is in [`docs/deploy.md`](docs/deploy.md).
@@ -197,12 +272,13 @@ docker build -f apps/api/Dockerfile -t neuron-api .   # or apps/worker, apps/web
 
 Run from the repo root:
 
-| Script           | Does                                                                                                                              |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm dev`       | Runs every app in watch mode                                                                                                      |
-| `pnpm build`     | Builds every package                                                                                                              |
-| `pnpm lint`      | ESLint                                                                                                                            |
-| `pnpm typecheck` | TypeScript, no output                                                                                                             |
-| `pnpm test`      | Vitest. API and worker tests need `pnpm infra:up`: they use their own test databases, and the worker's send real email to Mailpit |
-| `pnpm format`    | Prettier, writes changes                                                                                                          |
-| `pnpm check`     | Format check, lint, typecheck and tests: run before committing                                                                    |
+| Script               | Does                                                                                                                              |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`           | Runs every app in watch mode                                                                                                      |
+| `pnpm build`         | Builds every package                                                                                                              |
+| `pnpm lint`          | ESLint                                                                                                                            |
+| `pnpm typecheck`     | TypeScript, no output                                                                                                             |
+| `pnpm test`          | Vitest. API and worker tests need `pnpm infra:up`: they use their own test databases, and the worker's send real email to Mailpit |
+| `pnpm test:coverage` | Every package's tests, with a coverage report                                                                                     |
+| `pnpm format`        | Prettier, writes changes                                                                                                          |
+| `pnpm check`         | Format check, lint, typecheck and tests: run before committing                                                                    |

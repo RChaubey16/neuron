@@ -1,0 +1,21 @@
+{
+  "name": "@neuron/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "description": "End-to-end tests: the built API and worker as real processes, driven over HTTP.",
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@neuron/api": "workspace:*",
+    "@neuron/db": "workspace:*",
+    "@neuron/worker": "workspace:*",
+    "@types/node": "^26.0.0",
+    "@types/pg": "^8.23.1",
+    "ioredis": "^6.1.0",
+    "pg": "^8.23.1",
+    "vitest": "^5.1.1"
+  }
+}

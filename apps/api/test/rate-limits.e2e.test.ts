@@ -1,4 +1,5 @@
 import type { User } from '@neuron/db';
+import { Logger } from '@nestjs/common';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -319,6 +320,28 @@ describe('Rate limits (e2e, real Redis)', () => {
 
       await send().expect(202);
       await send().expect(202);
+    });
+  });
+
+  describe('when giving an email back fails', () => {
+    it('still answers the request, and logs the failure', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      vi.spyOn(t.emailQueue, 'add').mockRejectedValueOnce(new Error('Connection is closed.'));
+      const evaluate = t.redis.eval.bind(t.redis);
+      vi.spyOn(t.redis, 'eval').mockImplementation(((script: string, ...args: unknown[]) =>
+        script.includes("redis.call('GET'")
+          ? Promise.reject(new Error('Connection is closed.'))
+          : (evaluate as (...a: unknown[]) => Promise<unknown>)(
+              script,
+              ...args,
+            )) as typeof t.redis.eval);
+      const log = vi.spyOn(Logger.prototype, 'error');
+
+      await send().expect(503);
+
+      expect(log.mock.calls.some(([message]) => /give an email back/.test(String(message)))).toBe(
+        true,
+      );
     });
   });
 

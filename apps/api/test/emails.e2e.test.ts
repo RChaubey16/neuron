@@ -239,6 +239,19 @@ describe('POST /v1/emails (e2e)', () => {
       ]);
     });
 
+    it('still returns 503 when the message cannot be marked failed either', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      vi.spyOn(t.emailQueue, 'add').mockRejectedValueOnce(new Error('Connection is closed.'));
+      vi.spyOn(t.prisma, '$transaction').mockRejectedValueOnce(new Error('connection refused'));
+
+      const response = await send(validEmail).expect(503);
+
+      expect((response.body as { message: string }).message).toMatch(/was not sent/);
+      // The message stays queued without a job: the case the log line is for.
+      const message = await t.prisma.message.findFirstOrThrow();
+      expect(message.status).toBe(MessageStatus.queued);
+    });
+
     it('returns 503 instead of hanging if Redis does not answer', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => undefined);
       const service = t.app.get(EmailsService);

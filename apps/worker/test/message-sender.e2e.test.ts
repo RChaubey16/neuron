@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { MessageEventType, MessageStatus } from '@neuron/db';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { Logger } from '@nestjs/common';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DeliveryError } from '../src/channels/delivery-error.js';
 import { MESSAGE_ID_HEADER } from '../src/email/email-provider.js';
 import { MessageSender } from '../src/messages/message-sender.service.js';
@@ -215,6 +216,32 @@ describe('MessageSender (e2e, real database, fake provider)', () => {
       });
       expect(provider.send).toHaveBeenCalledTimes(1);
       expect(await events(message.id)).toHaveLength(1);
+    });
+  });
+
+  describe('a message changed by something else mid-send', () => {
+    it('reports it sent, but leaves the other change and adds no event', async () => {
+      const message = await createMessage(t.prisma);
+      provider.send.mockImplementation(async (email) => {
+        // Something else (e.g. an operator) marks it failed while the provider is sending.
+        await t.prisma.message.update({
+          where: { id: message.id },
+          data: { status: MessageStatus.failed, lastError: 'cancelled' },
+        });
+        return { providerMessageId: `fake-${email.messageId}` };
+      });
+      const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+      const outcome = await sender.deliver(message.id, NOT_LAST);
+
+      expect(outcome).toMatchObject({ result: 'sent', attempt: 1 });
+      const stored = await t.prisma.message.findUniqueOrThrow({ where: { id: message.id } });
+      expect(stored).toMatchObject({ status: MessageStatus.failed, lastError: 'cancelled' });
+      expect(await events(message.id)).toEqual([]);
+      expect(warn).toHaveBeenCalledWith(
+        `Message ${message.id} was sent but its status had already changed`,
+      );
+      warn.mockRestore();
     });
   });
 

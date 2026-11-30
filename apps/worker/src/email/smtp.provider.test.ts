@@ -139,6 +139,56 @@ describe('SmtpProvider with a hostname that has several addresses', () => {
   });
 });
 
+describe('SmtpProvider when the server accepts the email but refuses the recipient', () => {
+  /** A provider whose transport reports the given result instead of sending. */
+  function providerReturning(result: object): SmtpProvider {
+    const provider = providerFor(1025);
+    provider.close();
+    (provider as unknown as { transport: { sendMail: () => Promise<object> } }).transport = {
+      sendMail: () => Promise.resolve(result),
+    };
+    return provider;
+  }
+
+  it('fails with the refusal’s reply code', async () => {
+    const provider = providerReturning({
+      messageId: '<x@test>',
+      response: '250 OK',
+      rejected: ['someone@example.com'],
+      rejectedErrors: [
+        { response: '550 5.1.1 No such user', responseCode: 550, code: 'EENVELOPE' },
+      ],
+    });
+
+    const error = await provider.send(email).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(SmtpDeliveryError);
+    expect(error).toMatchObject({
+      permanent: true,
+      responseCode: 550,
+      code: 'EENVELOPE',
+      message: 'SMTP server rejected the recipient: 550 5.1.1 No such user',
+    });
+  });
+
+  it('falls back to the server’s response when there are no details', async () => {
+    const provider = providerReturning({
+      messageId: '<x@test>',
+      response: '250 Accepted with problems',
+      rejected: ['someone@example.com'],
+    });
+
+    const error = await provider.send(email).catch((e: unknown) => e);
+
+    expect(error).toMatchObject({
+      permanent: false,
+      responseCode: null,
+      code: null,
+      message: 'SMTP server rejected the recipient: 250 Accepted with problems',
+    });
+  });
+});
+
 describe('isPermanentSmtpError', () => {
   it.each([550, 551, 552, 553, 554])('treats a %i reply as permanent', (code) => {
     expect(isPermanentSmtpError(code, 'EENVELOPE')).toBe(true);
