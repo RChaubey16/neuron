@@ -9,6 +9,37 @@ import type { MessageEventType, MessageStatus } from '@neuron/core';
 export const DISPLAY_TIME_ZONE = 'Asia/Kolkata';
 export const DISPLAY_TIME_ZONE_LABEL = 'IST';
 
+/** Formatters for DISPLAY_TIME_ZONE, made once: building an Intl formatter costs far more than using one. */
+const DATE = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  timeZone: DISPLAY_TIME_ZONE,
+});
+const DAY_MONTH = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  timeZone: DISPLAY_TIME_ZONE,
+});
+const TIME = new Intl.DateTimeFormat('en-GB', {
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: DISPLAY_TIME_ZONE,
+});
+const YEAR = new Intl.DateTimeFormat('en-GB', { year: 'numeric', timeZone: DISPLAY_TIME_ZONE });
+
+/**
+ * Reads an ISO 8601 timestamp.
+ *
+ * @param iso - The timestamp, or null (string | null).
+ * @returns Date | null - The date, or null when there's none or it isn't valid.
+ */
+function parseTimestamp(iso: string | null): Date | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 /**
  * Writes a timestamp as a short, readable date and time in DISPLAY_TIME_ZONE,
  * the same whether it's rendered on the server or in the browser.
@@ -17,21 +48,9 @@ export const DISPLAY_TIME_ZONE_LABEL = 'IST';
  * @returns string - e.g. `29 Nov 2026, 17:27 IST`, or `—` for null.
  */
 export function formatDateTime(iso: string | null): string {
-  if (!iso) return '—';
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '—';
-  const day = date.toLocaleDateString('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    timeZone: DISPLAY_TIME_ZONE,
-  });
-  const time = date.toLocaleTimeString('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: DISPLAY_TIME_ZONE,
-  });
-  return `${day}, ${time} ${DISPLAY_TIME_ZONE_LABEL}`;
+  const date = parseTimestamp(iso);
+  if (!date) return '—';
+  return `${DATE.format(date)}, ${TIME.format(date)} ${DISPLAY_TIME_ZONE_LABEL}`;
 }
 
 /**
@@ -44,23 +63,10 @@ export function formatDateTime(iso: string | null): string {
  * @returns string - e.g. `30 Nov, 10:07` or `3 Jan 2025, 09:15`, or `—` for null.
  */
 export function formatShortDateTime(iso: string | null, now: Date = new Date()): string {
-  if (!iso) return '—';
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '—';
-  const year = (d: Date) =>
-    d.toLocaleDateString('en-GB', { year: 'numeric', timeZone: DISPLAY_TIME_ZONE });
-  const day = date.toLocaleDateString('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    ...(year(date) === year(now) ? {} : { year: 'numeric' }),
-    timeZone: DISPLAY_TIME_ZONE,
-  });
-  const time = date.toLocaleTimeString('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: DISPLAY_TIME_ZONE,
-  });
-  return `${day}, ${time}`;
+  const date = parseTimestamp(iso);
+  if (!date) return '—';
+  const day = YEAR.format(date) === YEAR.format(now) ? DAY_MONTH : DATE;
+  return `${day.format(date)}, ${TIME.format(date)}`;
 }
 
 /** How each status is shown. */

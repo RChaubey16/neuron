@@ -1,6 +1,8 @@
 import { MESSAGE_STATUSES, type MessagePage, type MessageStatus } from '@neuron/core';
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { Suspense } from 'react';
+import { ListSkeleton } from '@/components/page-skeleton';
 import { StatusBadge } from '@/components/status-badge';
 import { api } from '@/lib/api';
 import { DISPLAY_TIME_ZONE_LABEL, formatShortDateTime, STATUS_LABELS } from '@/lib/format';
@@ -43,11 +45,6 @@ export default async function MessagesPage({
   const status = MESSAGE_STATUSES.find((s) => s === requested);
   const before = first(params['before']);
 
-  const query = new URLSearchParams();
-  if (status) query.set('status', status);
-  if (before) query.set('before', before);
-  const page = await api<MessagePage>(`/messages${query.size > 0 ? `?${query}` : ''}`);
-
   return (
     <section>
       <div className="page-heading">
@@ -73,6 +70,33 @@ export default async function MessagesPage({
         </nav>
       </div>
 
+      {/* Keyed by the filter and cursor, so each change shows the placeholder
+          straight away while the filters above update; without a key, the
+          old rows would stay on screen until the new ones arrive. */}
+      <Suspense key={`${status ?? ''}|${before ?? ''}`} fallback={<ListSkeleton />}>
+        <MessageList status={status} before={before} />
+      </Suspense>
+    </section>
+  );
+}
+
+/**
+ * Loads one page of the log from the API and shows it as a table, with the
+ * links to newer and older pages. Rendered inside the page's Suspense
+ * boundary, so the heading and filters don't wait for it.
+ *
+ * @param params - The status filter and cursor ({ status?: MessageStatus; before?: string }).
+ * @returns Promise<JSX.Element> - The table, or a message when the page is empty.
+ * @throws ApiError - When the API refuses or can't be reached; the error page shows it.
+ */
+async function MessageList({ status, before }: { status?: MessageStatus; before?: string }) {
+  const query = new URLSearchParams();
+  if (status) query.set('status', status);
+  if (before) query.set('before', before);
+  const page = await api<MessagePage>(`/messages${query.size > 0 ? `?${query}` : ''}`);
+
+  return (
+    <>
       {page.messages.length === 0 ? (
         <div className="card empty">
           <p>
@@ -136,6 +160,6 @@ export default async function MessagesPage({
           </Link>
         ) : null}
       </div>
-    </section>
+    </>
   );
 }
