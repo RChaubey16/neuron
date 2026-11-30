@@ -9,8 +9,12 @@ import {
 } from './format';
 
 describe('formatDateTime', () => {
-  it('writes the date and time in UTC', () => {
-    expect(formatDateTime('2026-11-29T11:57:13.000Z')).toBe('29 Nov 2026, 11:57 UTC');
+  it('writes the date and time in IST', () => {
+    expect(formatDateTime('2026-11-29T11:57:13.000Z')).toBe('29 Nov 2026, 17:27 IST');
+  });
+
+  it('moves to the next day when it is already past midnight in IST', () => {
+    expect(formatDateTime('2026-11-29T20:45:00.000Z')).toBe('30 Nov 2026, 02:15 IST');
   });
 
   it.each([null, '', 'not a date'])('writes %j as a dash', (value) => {
