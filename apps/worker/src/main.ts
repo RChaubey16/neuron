@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
+import { createLogger, toError } from './common/logging.js';
 import type { EnvironmentVariables } from './config/env.validation.js';
 import { WorkerModule } from './worker.module.js';
 
@@ -12,7 +13,9 @@ import { WorkerModule } from './worker.module.js';
  * @returns Promise<void> - Resolves once the worker has started.
  */
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.createApplicationContext(WorkerModule);
+  const app = await NestFactory.createApplicationContext(WorkerModule, {
+    logger: createLogger(process.env.NODE_ENV),
+  });
   app.enableShutdownHooks();
 
   const config = app.get<ConfigService<EnvironmentVariables, true>>(ConfigService);
@@ -24,6 +27,6 @@ async function bootstrap(): Promise<void> {
 }
 
 bootstrap().catch((error: unknown) => {
-  Logger.error(error instanceof Error ? error.message : error, 'Bootstrap');
+  Logger.error('Worker failed to start', toError(error), 'Bootstrap');
   process.exit(1);
 });

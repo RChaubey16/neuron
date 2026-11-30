@@ -109,7 +109,8 @@ describe('Idempotency-Key cleanup (e2e)', () => {
     expect(() => processor.onApplicationBootstrap()).not.toThrow();
     await vi.waitFor(() => {
       expect(error).toHaveBeenCalledWith(
-        'Could not schedule the Idempotency-Key cleanup: Error: Connection is closed.',
+        'Could not schedule the Idempotency-Key cleanup',
+        expect.objectContaining({ message: 'Connection is closed.' }),
       );
     });
     error.mockRestore();

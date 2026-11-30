@@ -4,6 +4,7 @@ import { Logger } from '@nestjs/common';
 import { MAINTENANCE_QUEUE, PURGE_IDEMPOTENCY_KEYS_JOB } from '@neuron/core';
 import { type Job, Queue, UnrecoverableError } from 'bullmq';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { toError } from '../common/logging.js';
 
 /** ID of the BullMQ job scheduler that runs the cleanup. */
 export const PURGE_IDEMPOTENCY_KEYS_SCHEDULER = 'purge-idempotency-keys-hourly';
@@ -43,7 +44,7 @@ export class MaintenanceProcessor extends WorkerHost implements OnApplicationBoo
    */
   onApplicationBootstrap(): void {
     this.scheduleCleanup().catch((error: unknown) => {
-      this.logger.error(`Could not schedule the Idempotency-Key cleanup: ${String(error)}`);
+      this.logger.error('Could not schedule the Idempotency-Key cleanup', toError(error));
     });
   }
 

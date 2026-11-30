@@ -26,6 +26,7 @@ import {
 import { CurrentUser } from './current-user.decorator.js';
 import { GoogleOAuthService } from './google-oauth.service.js';
 import { SessionGuard } from './session.guard.js';
+import { toError } from '../common/logging.js';
 
 /** Error codes the dashboard's sign-in page receives as `?error=<code>`. */
 export type CallbackErrorCode =
@@ -161,7 +162,7 @@ export class AuthController {
         this.logger.warn(`Refused Google sign-in: ${caught.code}`);
         return this.redirectWithError(res, caught.code);
       }
-      this.logger.error(`Google sign-in failed: ${String(caught)}`);
+      this.logger.error('Google sign-in failed', toError(caught));
       return this.redirectWithError(res, 'google_error');
     }
 
@@ -169,7 +170,7 @@ export class AuthController {
       const token = await this.auth.createSessionToken(user);
       res.cookie(SESSION_COOKIE, token, sessionCookieOptions(this.cookieEnv));
     } catch (caught) {
-      this.logger.error(`Could not create a session: ${String(caught)}`);
+      this.logger.error('Could not create a session', toError(caught));
       return this.redirectWithError(res, 'server_error');
     }
 

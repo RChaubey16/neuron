@@ -8,6 +8,7 @@ import { Queue } from 'bullmq';
 import type { EnvironmentVariables } from '../config/env.validation.js';
 import { SendEmailProcessor } from '../messages/send-email.processor.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { toError } from '../common/logging.js';
 
 type CheckStatus = 'up' | 'down';
 
@@ -80,7 +81,7 @@ export class HealthServer implements OnApplicationBootstrap, OnApplicationShutdo
             .end(JSON.stringify(health));
         },
         (error: unknown) => {
-          this.logger.error(`Health check failed: ${String(error)}`);
+          this.logger.error('Health check failed', toError(error));
           res.writeHead(503, { 'content-type': 'application/json' }).end('{"status":"error"}');
         },
       );
@@ -156,7 +157,7 @@ export class HealthServer implements OnApplicationBootstrap, OnApplicationShutdo
       await withTimeout(check(), `${name} health check`);
       return 'up';
     } catch (error) {
-      this.logger.error(`${name} health check failed: ${String(error)}`);
+      this.logger.error(`${name} health check failed`, toError(error));
       return 'down';
     }
   }

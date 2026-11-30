@@ -3,6 +3,7 @@ import { MessageEventType, MessageStatus, Prisma } from '@neuron/db';
 import { errorMessage, isPermanentFailure } from '../channels/delivery-error.js';
 import { EmailChannel } from '../email/email.channel.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { toError } from '../common/logging.js';
 
 /** Statuses a message can be sent from. `sending` covers retries and interrupted attempts. */
 const SENDABLE: MessageStatus[] = [MessageStatus.queued, MessageStatus.sending];
@@ -13,9 +14,9 @@ const MAX_ERROR_LENGTH = 1_000;
 export type DeliveryOutcome =
   | { result: 'sent'; attempt: number; providerMessageId: string }
   /** The attempt failed; the message stays `sending` and the job should be retried. */
-  | { result: 'retrying'; attempt: number; error: string }
+  | { result: 'retrying'; attempt: number; error: string; cause: Error }
   /** The message is now `failed`: the error was permanent, or this was the last attempt. */
-  | { result: 'failed'; attempt: number; error: string; permanent: boolean }
+  | { result: 'failed'; attempt: number; error: string; permanent: boolean; cause: Error }
   | { result: 'skipped'; reason: 'not_found' }
   | { result: 'skipped'; reason: 'not_sendable'; status: MessageStatus };
 
@@ -119,7 +120,8 @@ export class MessageSender {
    * @param attempt - The attempt that failed, from 1 (number).
    * @param error - What the provider threw (unknown).
    * @param options - Whether this was the job's last attempt (DeliverOptions).
-   * @returns Promise<DeliveryOutcome> - `retrying` or `failed`, with the error.
+   * @returns Promise<DeliveryOutcome> - `retrying` or `failed`, with the error's
+   *   description and the error itself as `cause`, for logging its stack.
    * @throws Error - When the failure can't be recorded in the database.
    */
   private async recordFailure(
@@ -137,7 +139,7 @@ export class MessageSender {
         { status: MessageStatus.failed, lastError: description },
         { type: MessageEventType.failed, attempt, error: description },
       );
-      return { result: 'failed', attempt, error: description, permanent };
+      return { result: 'failed', attempt, error: description, permanent, cause: toError(error) };
     }
 
     await this.record(
@@ -145,7 +147,7 @@ export class MessageSender {
       { lastError: description },
       { type: MessageEventType.attempt_failed, attempt, error: description },
     );
-    return { result: 'retrying', attempt, error: description };
+    return { result: 'retrying', attempt, error: description, cause: toError(error) };
   }
 
   /**

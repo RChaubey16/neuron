@@ -29,6 +29,7 @@ import { rateLimitExceeded } from '../rate-limit/rate-limit.http.js';
 import { type EmailReservation, RateLimitService } from '../rate-limit/rate-limit.service.js';
 import { hashSendEmailRequest, IDEMPOTENCY_KEY_TTL_MS } from './idempotency.js';
 import type { SendEmailDto } from './send-email.dto.js';
+import { toError } from '../common/logging.js';
 
 /** How long to wait for Redis to accept a job before giving up on the request. */
 export const ENQUEUE_TIMEOUT_MS = 5_000;
@@ -398,7 +399,7 @@ export class EmailsService {
         'Adding the email job',
       );
     } catch (error) {
-      this.logger.error(`Could not queue message ${messageId}: ${String(error)}`);
+      this.logger.error(`Could not queue message ${messageId}`, toError(error));
       await this.markUnqueued(messageId, error);
       throw new ServiceUnavailableException(
         'The email queue is unavailable, so the email was not sent. Try again shortly.',
@@ -433,7 +434,7 @@ export class EmailsService {
     } catch (updateError) {
       // The request still fails with 503. A retry with the same key would get
       // this message back; the log says which one.
-      this.logger.error(`Could not mark message ${id} as failed: ${String(updateError)}`);
+      this.logger.error(`Could not mark message ${id} as failed`, toError(updateError));
     }
   }
 }
