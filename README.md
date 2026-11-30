@@ -218,7 +218,7 @@ Messages accepted before step 7 have no events. Any of the user's API keys can r
 
 ## Dashboard
 
-Sign in with Google at http://localhost:3000 (https://neuron.ruturaj.xyz in production):
+Sign in with Google at http://localhost:3000 (https://neuron.ruturaj.xyz in production). The navigation is in a sidebar on the left (a menu button opens it on small screens), with the theme switch (System, Light or Dark, remembered in a cookie) and your account at the bottom. Times are shown in IST.
 
 - **Messages:** every email your keys sent, newest first, filtered by status and paged. Each message shows its details, its timeline of attempts with their errors, and the email itself in a sandboxed frame (scripts and forms are blocked, so any HTML is safe to view).
 - **API keys:** create a key (the full key is shown once, with a copy button), see when each was last used, and revoke one in two steps.

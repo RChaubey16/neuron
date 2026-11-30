@@ -1,7 +1,7 @@
 import type { ApiKeyView } from '@neuron/core';
 import type { Metadata } from 'next';
 import { api } from '@/lib/api';
-import { formatDateTime } from '@/lib/format';
+import { DISPLAY_TIME_ZONE_LABEL, formatDateTime, formatShortDateTime } from '@/lib/format';
 import { CreateKeyForm } from './create-key-form';
 import { RevokeButton } from './revoke-button';
 
@@ -35,8 +35,8 @@ export default async function ApiKeysPage() {
               <tr>
                 <th scope="col">Name</th>
                 <th scope="col">Key</th>
-                <th scope="col">Created</th>
-                <th scope="col">Last used</th>
+                <th scope="col">Created ({DISPLAY_TIME_ZONE_LABEL})</th>
+                <th scope="col">Last used ({DISPLAY_TIME_ZONE_LABEL})</th>
                 <th scope="col">
                   <span className="visually-hidden">Actions</span>
                 </th>
@@ -49,9 +49,9 @@ export default async function ApiKeysPage() {
                   <td>
                     <code>{key.prefix}…</code>
                   </td>
-                  <td className="muted nowrap">{formatDateTime(key.createdAt)}</td>
+                  <td className="muted nowrap">{formatShortDateTime(key.createdAt)}</td>
                   <td className="muted nowrap">
-                    {key.lastUsedAt ? formatDateTime(key.lastUsedAt) : 'Never'}
+                    {key.lastUsedAt ? formatShortDateTime(key.lastUsedAt) : 'Never'}
                   </td>
                   <td className="actions">
                     <RevokeButton id={key.id} name={key.name} />

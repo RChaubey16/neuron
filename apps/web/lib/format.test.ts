@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   EVENT_LABELS,
   formatDateTime,
+  formatShortDateTime,
   SIGN_IN_ERRORS,
   signInErrorMessage,
   STATUS_LABELS,
@@ -19,6 +20,26 @@ describe('formatDateTime', () => {
 
   it.each([null, '', 'not a date'])('writes %j as a dash', (value) => {
     expect(formatDateTime(value)).toBe('—');
+  });
+});
+
+describe('formatShortDateTime', () => {
+  const now = new Date('2026-11-30T06:00:00.000Z');
+
+  it('leaves out the year and the zone for this year', () => {
+    expect(formatShortDateTime('2026-11-30T04:37:00.000Z', now)).toBe('30 Nov, 10:07');
+  });
+
+  it('shows the year for another year', () => {
+    expect(formatShortDateTime('2025-01-03T03:45:00.000Z', now)).toBe('3 Jan 2025, 09:15');
+  });
+
+  it('decides the year in IST: 31 Dec 20:00 UTC is already next year there', () => {
+    expect(formatShortDateTime('2025-12-31T20:00:00.000Z', now)).toBe('1 Jan, 01:30');
+  });
+
+  it.each([null, 'not a date'])('writes %j as a dash', (value) => {
+    expect(formatShortDateTime(value, now)).toBe('—');
   });
 });
 

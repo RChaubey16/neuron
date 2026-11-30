@@ -34,6 +34,35 @@ export function formatDateTime(iso: string | null): string {
   return `${day}, ${time} ${DISPLAY_TIME_ZONE_LABEL}`;
 }
 
+/**
+ * Writes a timestamp compactly for a table column, in DISPLAY_TIME_ZONE:
+ * `30 Nov, 10:07`, with the year only when it isn't the current one. The
+ * column's header names the time zone, so the cells don't repeat it.
+ *
+ * @param iso - An ISO 8601 timestamp, or null (string | null).
+ * @param now - The current time, which decides whether the year is shown (Date, defaults to now).
+ * @returns string - e.g. `30 Nov, 10:07` or `3 Jan 2025, 09:15`, or `—` for null.
+ */
+export function formatShortDateTime(iso: string | null, now: Date = new Date()): string {
+  if (!iso) return '—';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '—';
+  const year = (d: Date) =>
+    d.toLocaleDateString('en-GB', { year: 'numeric', timeZone: DISPLAY_TIME_ZONE });
+  const day = date.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    ...(year(date) === year(now) ? {} : { year: 'numeric' }),
+    timeZone: DISPLAY_TIME_ZONE,
+  });
+  const time = date.toLocaleTimeString('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: DISPLAY_TIME_ZONE,
+  });
+  return `${day}, ${time}`;
+}
+
 /** How each status is shown. */
 export const STATUS_LABELS: Record<MessageStatus, string> = {
   queued: 'Queued',
