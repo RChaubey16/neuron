@@ -3,7 +3,7 @@
 Where Neuron's build stands, so work can be picked up at any time. The plan and its decisions are in [`docs/neuron-phase-1-plan.md`](docs/neuron-phase-1-plan.md); the workflow rules are in [`CLAUDE.md`](CLAUDE.md).
 
 **Last updated:** 2026-11-30
-**Now:** phase 1 is complete: steps 1–11 are merged and live at https://neuron.ruturaj.xyz (dashboard) and https://api.neuron.ruturaj.xyz. Since then the dashboard has a logo and favicon, shows times in IST ([PR #16](https://github.com/RChaubey16/neuron/pull/16)), and has a sidebar with a light and dark theme switch ([PR #17](https://github.com/RChaubey16/neuron/pull/17)), all checked in production. The worker's providers are split into feature modules ([refactor PR](https://github.com/RChaubey16/neuron/pulls)), with no change in behaviour. CI runs on every PR and `main` is protected. What's left is under Carried forward.
+**Now:** phase 1 is complete: steps 1–11 are merged and live at https://neuron.ruturaj.xyz (dashboard) and https://api.neuron.ruturaj.xyz. Since then the dashboard has a logo and favicon, shows times in IST ([PR #16](https://github.com/RChaubey16/neuron/pull/16)), and has a sidebar with a light and dark theme switch ([PR #17](https://github.com/RChaubey16/neuron/pull/17)), all checked in production. The worker's providers are split into feature modules ([PR #19](https://github.com/RChaubey16/neuron/pull/19)), with no change in behaviour. CI runs on every PR and `main` is protected. What's left is under Carried forward.
 
 ## Build order
 
