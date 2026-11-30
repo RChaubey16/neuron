@@ -40,6 +40,7 @@ async createUser(name: string, email: string, age: number): Promise<User> {
 
 - `main` is the only long-lived branch. There is no `develop` branch.
 - Each feature gets its own branch, created from the latest `main` and named `feature/<name>` (for example `feature/monorepo-setup`).
+- Fixes and doc updates outside a planned step get their own branch too: `fix/<name>` or `docs/<name>` (for example `fix/dashboard-times-in-ist`). They follow the same cycle: PR to `main`, the user merges.
 - One feature at a time.
 
 ### Commits
