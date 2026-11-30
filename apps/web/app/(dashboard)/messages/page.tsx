@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { StatusBadge } from '@/components/status-badge';
 import { api } from '@/lib/api';
-import { formatDateTime, STATUS_LABELS } from '@/lib/format';
+import { DISPLAY_TIME_ZONE_LABEL, formatShortDateTime, STATUS_LABELS } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Messages · Neuron' };
 
@@ -99,7 +99,7 @@ export default async function MessagesPage({
                 <th scope="col">Subject</th>
                 <th scope="col">Template</th>
                 <th scope="col">Key</th>
-                <th scope="col">Created</th>
+                <th scope="col">Created ({DISPLAY_TIME_ZONE_LABEL})</th>
               </tr>
             </thead>
             <tbody>
@@ -116,7 +116,7 @@ export default async function MessagesPage({
                   </td>
                   <td className="muted">{message.templateId ?? 'HTML'}</td>
                   <td className="muted">{message.apiKey.name}</td>
-                  <td className="muted nowrap">{formatDateTime(message.createdAt)}</td>
+                  <td className="muted nowrap">{formatShortDateTime(message.createdAt)}</td>
                 </tr>
               ))}
             </tbody>
