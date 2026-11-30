@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { PURGE_IDEMPOTENCY_KEYS_JOB } from '@neuron/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -97,6 +98,21 @@ describe('Idempotency-Key cleanup (e2e)', () => {
     const failed = await t.maintenanceQueue.getJob(job.id!);
     expect(failed?.failedReason).toBe('Unknown job name: something-else');
     expect(failed?.attemptsMade).toBe(1);
+  });
+
+  it('logs, without failing startup, when the schedule cannot be saved', async () => {
+    vi.spyOn(t.maintenanceQueue, 'upsertJobScheduler').mockRejectedValueOnce(
+      new Error('Connection is closed.'),
+    );
+    const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+    expect(() => processor.onApplicationBootstrap()).not.toThrow();
+    await vi.waitFor(() => {
+      expect(error).toHaveBeenCalledWith(
+        'Could not schedule the Idempotency-Key cleanup: Error: Connection is closed.',
+      );
+    });
+    error.mockRestore();
   });
 
   it('schedules the cleanup every hour, once however many workers schedule it', async () => {

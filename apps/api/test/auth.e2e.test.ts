@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -173,6 +174,30 @@ describe('Google sign-in (e2e)', () => {
 
       expect(response.headers['location']).toBe(errorRedirect('invalid_state'));
       expect(t.google.getProfile).not.toHaveBeenCalled();
+    });
+
+    it('rejects a signed OAuth cookie that is not valid JSON', async () => {
+      const value = 'not-json{';
+      const signature = createHmac('sha256', TEST_SESSION_SECRET)
+        .update(value)
+        .digest('base64')
+        .replace(/=+$/, '');
+      const cookie = `neuron_oauth=${encodeURIComponent(`s:${value}.${signature}`)}`;
+
+      const response = await callback({ code: 'c', state: FAKE_STATE }, cookie);
+
+      expect(response.headers['location']).toBe(errorRedirect('invalid_state'));
+      expect(t.google.getProfile).not.toHaveBeenCalled();
+    });
+
+    it('reports server_error when the session cannot be created, without a session cookie', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      vi.spyOn(t.auth, 'createSessionToken').mockRejectedValueOnce(new Error('signing failed'));
+
+      const response = await callback({ code: 'c', state: FAKE_STATE }, await startSignIn());
+
+      expect(response.headers['location']).toBe(errorRedirect('server_error'));
+      expect(findCookie(setCookies(response.headers), 'neuron_session')).toBeUndefined();
     });
 
     it('rejects a callback without a code', async () => {

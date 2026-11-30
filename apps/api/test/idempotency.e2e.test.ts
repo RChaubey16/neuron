@@ -1,6 +1,7 @@
 import { MessageStatus, type User } from '@neuron/db';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EmailsService } from '../src/emails/emails.service.js';
 import { hashSendEmailRequest, IDEMPOTENCY_KEY_TTL_MS } from '../src/emails/idempotency.js';
 import {
   createApiKey,
@@ -220,6 +221,23 @@ describe('POST /v1/emails with an Idempotency-Key (e2e)', () => {
       });
       expect(stored.messageId).toBe(id);
       expect(stored.expiresAt.getTime()).toBeGreaterThan(Date.now());
+    });
+  });
+
+  describe('when the key keeps changing hands', () => {
+    it('gives up with 409 after three tries, and sends nothing', async () => {
+      // claimKey is private; the cast reaches it to make every claim find the key gone.
+      const service: { claimKey: () => Promise<{ kind: 'gone' }> } = t.app.get<
+        EmailsService,
+        { claimKey: () => Promise<{ kind: 'gone' }> }
+      >(EmailsService);
+      const claim = vi.spyOn(service, 'claimKey').mockResolvedValue({ kind: 'gone' });
+
+      const response = await send(validEmail, KEY).expect(409);
+
+      expect((response.body as { message: string }).message).toMatch(/in progress/);
+      expect(claim).toHaveBeenCalledTimes(3);
+      expect(await counts()).toEqual({ messages: 0, jobs: 0, keys: 0 });
     });
   });
 
