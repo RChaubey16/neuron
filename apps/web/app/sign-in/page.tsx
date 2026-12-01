@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { Logo } from '@/components/logo';
 import { getConfig } from '@/lib/config';
 import { signInErrorMessage } from '@/lib/format';
@@ -31,6 +32,9 @@ export default async function SignInPage({
         <a className="button button-primary sign-in-button" href={`${apiPublicUrl}/auth/google`}>
           Sign in with Google
         </a>
+        <p className="sign-in-docs">
+          <Link href="/docs">Read the API docs</Link>
+        </p>
       </div>
     </main>
   );
