@@ -148,3 +148,44 @@ export function SignOutIcon() {
     </Icon>
   );
 }
+
+/**
+ * An open book, for the API docs.
+ *
+ * @returns JSX.Element - The icon.
+ */
+export function BookIcon() {
+  return (
+    <Icon>
+      <path d="M12 6.5C10.5 5.3 8.3 4.5 4 4.5v13c4.3 0 6.5.8 8 2 1.5-1.2 3.7-2 8-2v-13c-4.3 0-6.5.8-8 2z" />
+      <path d="M12 6.5v13" />
+    </Icon>
+  );
+}
+
+/**
+ * Two overlapping sheets, for copying.
+ *
+ * @returns JSX.Element - The icon.
+ */
+export function CopyIcon() {
+  return (
+    <Icon size={15}>
+      <rect x="8.5" y="8.5" width="11" height="11" rx="1.8" />
+      <path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5" />
+    </Icon>
+  );
+}
+
+/**
+ * A tick, for something done.
+ *
+ * @returns JSX.Element - The icon.
+ */
+export function CheckIcon() {
+  return (
+    <Icon size={15}>
+      <path d="m5 12.5 4.5 4.5L19 7.5" />
+    </Icon>
+  );
+}

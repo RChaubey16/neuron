@@ -5,27 +5,9 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { EmailPreview } from '@/components/email-preview';
 import { getConfig } from '@/lib/config';
+import { describeVariable } from '@/lib/variables';
 
 export const metadata: Metadata = { title: 'Template · Neuron' };
-
-/** What each kind of variable accepts, for the variables table. */
-const KIND_RULES: Record<VariableSpec['kind'], string> = {
-  text: 'Text',
-  url: 'http or https URL',
-  code: '4–12 letters or digits',
-  minutes: 'Whole minutes, 1 to 10,080',
-};
-
-/**
- * Describes what a variable accepts, including its length limit.
- *
- * @param spec - The variable's spec (VariableSpec).
- * @returns string - e.g. `Text, up to 100 characters`.
- */
-function describeKind(spec: VariableSpec): string {
-  const rule = KIND_RULES[spec.kind];
-  return spec.maxLength ? `${rule}, up to ${spec.maxLength.toLocaleString('en')} characters` : rule;
-}
 
 /** One template: a preview with example variables, its variables, and an example request. */
 export default async function TemplatePage({ params }: { params: Promise<{ id: string }> }) {
@@ -70,7 +52,7 @@ export default async function TemplatePage({ params }: { params: Promise<{ id: s
                     <code>{name}</code>
                     {spec.required ? <span className="required-mark"> required</span> : null}
                   </td>
-                  <td className="muted">{describeKind(spec)}</td>
+                  <td className="muted">{describeVariable(spec)}</td>
                   <td className="muted">{spec.description}</td>
                 </tr>
               ))}

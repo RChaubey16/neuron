@@ -1,13 +1,21 @@
 'use client';
 
-import { usePathname } from 'next/navigation';
-import { useEffect, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { signOut } from '@/app/actions';
 import type { Theme } from '@/lib/theme';
-import { CloseIcon, InboxIcon, KeyIcon, MenuIcon, SignOutIcon, TemplateIcon } from './icons';
+import {
+  BookIcon,
+  CloseIcon,
+  InboxIcon,
+  KeyIcon,
+  MenuIcon,
+  SignOutIcon,
+  TemplateIcon,
+} from './icons';
 import { Logo } from './logo';
 import { NavLink } from './nav-link';
 import { ThemeToggle } from './theme-toggle';
+import { useDrawer } from './use-drawer';
 
 export interface DashboardShellProps {
   /** The signed-in user's email, shown at the bottom of the sidebar. */
@@ -40,28 +48,7 @@ export function initial(name: string | null, email: string): string {
  * @returns JSX.Element - The shell.
  */
 export function DashboardShell({ email, name, theme, children }: DashboardShellProps) {
-  const pathname = usePathname();
-  // The page the menu was opened on. The menu is open only while that's still
-  // the current page, so navigating closes it without an extra render.
-  const [openedOn, setOpenedOn] = useState<string | null>(null);
-  const open = openedOn === pathname;
-
-  /**
-   * Opens or closes the menu.
-   *
-   * @param next - True to open it (boolean).
-   * @returns void - The menu's state is updated.
-   */
-  const setOpen = (next: boolean): void => setOpenedOn(next ? pathname : null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpenedOn(null);
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open]);
+  const { open, setOpen } = useDrawer();
 
   return (
     <div className="app">
@@ -100,6 +87,10 @@ export function DashboardShell({ email, name, theme, children }: DashboardShellP
           <NavLink href="/templates">
             <TemplateIcon />
             Templates
+          </NavLink>
+          <NavLink href="/docs">
+            <BookIcon />
+            API docs
           </NavLink>
         </nav>
 
